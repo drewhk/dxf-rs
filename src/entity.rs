@@ -442,15 +442,15 @@ impl Entity {
                                                 match pair.code {
                                                     1 => {
                                                         dimension_base.text =
-                                                            pair.assert_string()?;
+                                                            pair.into_string()?;
                                                     }
                                                     2 => {
                                                         dimension_base.block_name =
-                                                            pair.assert_string()?;
+                                                            pair.into_string()?;
                                                     }
                                                     3 => {
                                                         dimension_base.dimension_style_name =
-                                                            pair.assert_string()?;
+                                                            pair.into_string()?;
                                                     }
                                                     10 => {
                                                         dimension_base.definition_point_1.x =
@@ -819,17 +819,17 @@ impl Entity {
                     in_xrecord_subclass = pair.assert_str()? == "AcDbXrecord";
                 }
                 1 => {
-                    att.value = pair.assert_string()?;
+                    att.value = pair.into_string()?;
                 }
                 2 => {
                     if in_xrecord_subclass {
-                        att.x_record_tag = pair.assert_string()?;
+                        att.x_record_tag = pair.into_string()?;
                     } else {
-                        att.attribute_tag = pair.assert_string()?;
+                        att.attribute_tag = pair.into_string()?;
                     }
                 }
                 7 => {
-                    att.text_style_name = pair.assert_string()?;
+                    att.text_style_name = pair.into_string()?;
                 }
                 10 => {
                     if in_xrecord_subclass {
@@ -966,20 +966,20 @@ impl Entity {
                     in_xrecord_subclass = pair.assert_str()? == "AcDbXrecord";
                 }
                 1 => {
-                    att.value = pair.assert_string()?;
+                    att.value = pair.into_string()?;
                 }
                 2 => {
                     if in_xrecord_subclass {
-                        att.x_record_tag = pair.assert_string()?;
+                        att.x_record_tag = pair.into_string()?;
                     } else {
-                        att.text_tag = pair.assert_string()?;
+                        att.text_tag = pair.into_string()?;
                     }
                 }
                 3 => {
-                    att.prompt = pair.assert_string()?;
+                    att.prompt = pair.into_string()?;
                 }
                 7 => {
-                    att.text_style_name = pair.assert_string()?;
+                    att.text_style_name = pair.into_string()?;
                 }
                 10 => {
                     if in_xrecord_subclass {
@@ -1193,13 +1193,13 @@ impl Entity {
                     );
                 }
                 3 => {
-                    mtext.extended_text.push(pair.assert_string()?);
+                    mtext.extended_text.push(pair.into_string()?);
                 }
                 1 => {
-                    mtext.text = pair.assert_string()?;
+                    mtext.text = pair.into_string()?;
                 }
                 7 => {
-                    mtext.text_style_name = pair.assert_string()?;
+                    mtext.text_style_name = pair.into_string()?;
                 }
                 210 => {
                     mtext.extrusion_direction.x = pair.assert_f64()?;
@@ -1256,7 +1256,7 @@ impl Entity {
                     mtext.background_color_rgb = pair.assert_i32()?;
                 }
                 430 => {
-                    mtext.background_color_name = pair.assert_string()?;
+                    mtext.background_color_name = pair.into_string()?;
                 }
                 45 => {
                     mtext.fill_box_scale = pair.assert_f64()?;

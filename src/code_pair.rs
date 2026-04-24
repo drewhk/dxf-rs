@@ -81,6 +81,14 @@ impl CodePair {
             _ => Err(DxfError::WrongValueType(self.offset)),
         }
     }
+    pub fn into_string(self) -> DxfResult<String> {
+        match self.value {
+            CodePairValue::TypeString(s) => Ok(s.as_str().to_string()),
+            CodePairValue::SubclassMarker(s) => Ok(s.as_str().to_string()),
+            CodePairValue::Str(s) => Ok(s),
+            _ => Err(DxfError::WrongValueType(self.offset)),
+        }
+    }
     pub fn assert_str(&self) -> DxfResult<&str> {
         match self.value {
             CodePairValue::TypeString(ref s) => Ok(s.as_str()),

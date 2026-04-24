@@ -9,22 +9,11 @@ use encoding_rs::Encoding;
 use std::io::{BufRead, Cursor, Read};
 use std::str;
 
-pub(crate) trait CodePairIter: Iterator<Item = DxfResult<CodePair>> {
-    fn read_as_utf8(&mut self);
-}
-
 /// Directly returns code pairs; primarily used in tests.
 #[cfg(test)]
 pub(crate) struct DirectCodePairIter {
     pairs: Vec<CodePair>,
     offset: usize,
-}
-
-#[cfg(test)]
-impl CodePairIter for DirectCodePairIter {
-    fn read_as_utf8(&mut self) {
-        // noop
-    }
 }
 
 #[cfg(test)]
@@ -58,12 +47,6 @@ pub(crate) struct TextCodePairIter<T: BufRead> {
     offset: usize,
 }
 
-impl<T: BufRead> CodePairIter for TextCodePairIter<T> {
-    fn read_as_utf8(&mut self) {
-        self.string_encoding = encoding_rs::UTF_8;
-    }
-}
-
 impl<T: BufRead> Iterator for TextCodePairIter<T> {
     type Item = DxfResult<CodePair>;
     fn next(&mut self) -> Option<DxfResult<CodePair>> {
@@ -86,6 +69,9 @@ impl<T: BufRead> TextCodePairIter<T> {
             line_buffer: Vec::new(),
             offset,
         }
+    }
+    pub fn read_as_utf8(&mut self) {
+        self.string_encoding = encoding_rs::UTF_8;
     }
     fn read_code_pair(&mut self) -> Option<DxfResult<CodePair>> {
         // Read code.  If no line is available, fail gracefully.
@@ -160,14 +146,15 @@ impl<T: BufRead> TextCodePairIter<T> {
                         return Some(Ok(CodePair::new(code, value, code_offset)));
                     }
                 }
-                if raw_value_bytes.is_ascii()
-                    && !raw_value_bytes.contains(&b'^')
-                    && !raw_value_bytes.contains(&b'\\')
-                {
-                    let value_line = match str::from_utf8(raw_value_bytes) {
-                        Ok(v) => v.to_owned(),
-                        Err(_) => return Some(Err(DxfError::MalformedString)),
-                    };
+                let mut ascii_plain = true;
+                for &b in raw_value_bytes {
+                    if b >= 0x80 || b == b'^' || b == b'\\' {
+                        ascii_plain = false;
+                        break;
+                    }
+                }
+                if ascii_plain {
+                    let value_line = unsafe { str::from_utf8_unchecked(raw_value_bytes) }.to_owned();
                     return Some(Ok(CodePair::new(
                         code,
                         CodePairValue::Str(value_line),
@@ -201,177 +188,25 @@ impl<T: BufRead> TextCodePairIter<T> {
     }
 }
 
-/// Returns code pairs as read from a binary file.  Usually created _after_ the first line of a file has been read.
-pub(crate) struct BinaryCodePairIter<T: Read> {
-    reader: T,
-    code_size_detection_complete: bool,
-    codes_are_two_bytes: bool,
-    offset: usize,
-}
-
-impl<T: Read> CodePairIter for BinaryCodePairIter<T> {
-    fn read_as_utf8(&mut self) {
-        // noop
-    }
-}
-
-impl<T: Read> Iterator for BinaryCodePairIter<T> {
-    type Item = DxfResult<CodePair>;
-    fn next(&mut self) -> Option<DxfResult<CodePair>> {
-        self.read_code_pair()
-    }
-}
-
-impl<T: Read> BinaryCodePairIter<T> {
-    pub fn new(reader: T, offset: usize) -> Self {
-        BinaryCodePairIter {
-            reader,
-            code_size_detection_complete: false,
-            codes_are_two_bytes: false,
-            offset,
-        }
-    }
-    fn read_code_pair(&mut self) -> Option<DxfResult<CodePair>> {
-        // Read code.  If no data is available, fail gracefully.
-        let mut code = match read_u8(&mut self.reader) {
-            Some(Ok(c)) => i32::from(c),
-            Some(Err(e)) => return Some(Err(DxfError::IoError(e))),
-            None => return None,
-        };
-        self.offset += 1;
-
-        // If reading a larger code and no data is available, die horribly.
-        if self.codes_are_two_bytes {
-            // post R13 codes are 2 bytes, read the second byte of the code
-            let high_byte = i32::from(try_from_dxf_result!(read_u8_strict(&mut self.reader)));
-            code += high_byte << 8;
-            self.offset += 1;
-        } else if code == 255 {
-            // pre R13 codes are either 1 or 3 bytes
-            code = i32::from(try_from_dxf_result!(read_i16(&mut self.reader)));
-            self.offset += 2;
-        }
-
-        // Read value.  If no data is available die horribly.
-        let expected_type = match ExpectedType::new(code) {
-            Some(t) => t,
-            None => return Some(Err(DxfError::UnexpectedEnumValue(self.offset))),
-        };
-        let (value, read_bytes) = match expected_type {
-            ExpectedType::Boolean => {
-                // after R13 bools are encoded as a single byte
-                let (b_value, read_bytes) = if self.codes_are_two_bytes {
-                    (
-                        i16::from(try_from_dxf_result!(read_u8_strict(&mut self.reader))),
-                        1,
-                    )
-                } else {
-                    (try_from_dxf_result!(read_i16(&mut self.reader)), 2)
-                };
-                (CodePairValue::Boolean(b_value), read_bytes)
-            }
-            ExpectedType::Integer => (
-                CodePairValue::Integer(try_from_dxf_result!(read_i32(&mut self.reader))),
-                4,
-            ),
-            ExpectedType::Long => (
-                CodePairValue::Long(try_from_dxf_result!(read_i64(&mut self.reader))),
-                8,
-            ),
-            ExpectedType::Short => (
-                CodePairValue::Short(try_from_dxf_result!(read_i16(&mut self.reader))),
-                2,
-            ),
-            ExpectedType::Double => (
-                CodePairValue::Double(try_from_dxf_result!(read_f64(&mut self.reader))),
-                8,
-            ),
-            ExpectedType::Str => {
-                let mut value = try_from_dxf_result!(self.read_string_binary());
-                if !self.code_size_detection_complete && code == 0 && value.is_empty() {
-                    // If this is the first pair being read and the code is 0, the only valid string value is "SECTION".
-                    // If the read value is instead empty, that means the string reader found a single 0x00 byte which
-                    // indicates that this is a post R13 binary file where codes are always read as 2 bytes.  The 0x00
-                    // byte was really the second byte of {0x00, 0x00}, so we need to do one more string read to catch
-                    // the reader up.
-                    self.codes_are_two_bytes = true;
-                    self.offset += 1; // account for the NULL byte that was interpreted as an empty string
-                    value = try_from_dxf_result!(self.read_string_binary()); // now read the actual value
-                }
-                let value = if let Some(value) = tokenized_string_code_pair_value(code, &value) {
-                    value
-                } else {
-                    CodePairValue::Str(CodePairValue::un_escape_string(&value).into_owned())
-                };
-                let read_bytes = value_string_len(&value); // +1 to account for the NULL terminator
-                (value, read_bytes)
-            }
-            ExpectedType::Binary => {
-                let length = try_from_dxf_result!(read_u8_strict(&mut self.reader)) as usize;
-                let mut data = vec![];
-                for _ in 0..length {
-                    data.push(try_from_dxf_result!(read_u8_strict(&mut self.reader)));
-                }
-
-                (CodePairValue::Binary(data), length + 1) // +1 to account for initial length byte
-            }
-        };
-        self.offset += read_bytes;
-        self.code_size_detection_complete = true;
-
-        Some(Ok(CodePair::new(code, value, self.offset)))
-    }
-    fn read_string_binary(&mut self) -> DxfResult<String> {
-        let mut s = String::new();
-        loop {
-            match read_u8(&mut self.reader) {
-                Some(Ok(0)) => break,
-                Some(Ok(c)) => s.push(c as char),
-                Some(Err(e)) => return Err(DxfError::IoError(e)),
-                None => return Err(DxfError::UnexpectedEndOfInput),
-            }
-        }
-
-        Ok(s)
-    }
-}
-
-//---------------------------
-
 pub(crate) fn new_code_pair_iter_from_reader<T>(
     mut reader: T,
     string_encoding: &'static Encoding,
     first_line: String,
-) -> DxfResult<Box<dyn CodePairIter>>
+) -> DxfResult<TextCodePairIter<Cursor<Vec<u8>>>>
 where
     T: Read,
 {
+    if first_line == "AutoCAD Binary DXF" {
+        return Err(DxfError::InvalidBinaryFile);
+    }
     let mut bytes = vec![];
     reader.read_to_end(&mut bytes)?;
-    let mut cursor = Cursor::new(bytes);
-    let iter: Box<dyn CodePairIter> = match &*first_line {
-        "AutoCAD Binary DXF" => {
-            // swallow 0x1A,0x00
-            assert_or_err!(
-                try_option_io_result_into_err!(read_u8(&mut cursor)),
-                0x1A,
-                18
-            );
-            assert_or_err!(
-                try_option_io_result_into_err!(read_u8(&mut cursor)),
-                0x00,
-                19
-            );
-            Box::new(BinaryCodePairIter::new(cursor, 20))
-        }
-        _ => Box::new(TextCodePairIter::new(
-            cursor,
-            string_encoding,
-            first_line,
-            1,
-        )),
-    };
-    Ok(iter)
+    Ok(TextCodePairIter::new(
+        Cursor::new(bytes),
+        string_encoding,
+        first_line,
+        1,
+    ))
 }
 
 fn tokenized_string_code_pair_value(code: i32, value: &str) -> Option<CodePairValue> {
@@ -381,15 +216,6 @@ fn tokenized_string_code_pair_value(code: i32, value: &str) -> Option<CodePairVa
             value,
         ))),
         _ => None,
-    }
-}
-
-fn value_string_len(value: &CodePairValue) -> usize {
-    match value {
-        CodePairValue::TypeString(s) => s.as_str().len() + 1,
-        CodePairValue::SubclassMarker(s) => s.as_str().len() + 1,
-        CodePairValue::Str(s) => s.len() + 1,
-        _ => unreachable!("expected string value"),
     }
 }
 
@@ -481,39 +307,10 @@ fn tokenize_subclass_marker(value: &str) -> CodePairSubclassMarker {
 
 #[cfg(test)]
 mod tests {
-    use crate::code_pair_iter::{BinaryCodePairIter, TextCodePairIter};
+    use crate::code_pair_iter::TextCodePairIter;
     use crate::CodePair;
 
     use super::DirectCodePairIter;
-
-    fn read_in_binary(codes_are_two_bytes: bool, data: Vec<u8>) -> CodePair {
-        let mut reader = BinaryCodePairIter {
-            reader: data.as_slice(),
-            code_size_detection_complete: true,
-            codes_are_two_bytes,
-            offset: 0,
-        };
-        reader.read_code_pair().unwrap().unwrap()
-    }
-
-    #[test]
-    fn read_string_in_binary() {
-        // code 0x0001, value 0x41 = "A", NUL
-        let pair = read_in_binary(true, vec![0x01, 0x00, 0x41, 0x00]);
-        assert_eq!(1, pair.code);
-        assert_eq!("A", pair.assert_string().expect("should be a string"));
-    }
-
-    #[test]
-    fn read_binary_chunk_in_binary() {
-        // code 0x136, length 2, data [0x01, 0x02]
-        let pair = read_in_binary(true, vec![0x36, 0x01, 0x02, 0x01, 0x02]);
-        assert_eq!(310, pair.code);
-        assert_eq!(
-            vec![0x01, 0x02],
-            pair.assert_binary().expect("should be binary")
-        );
-    }
 
     fn read_in_text(data: &str) -> CodePair {
         let mut reader = TextCodePairIter::<&[u8]> {
@@ -535,14 +332,6 @@ mod tests {
             vec![0x01, 0x02],
             pair.assert_binary().expect("should be binary")
         );
-    }
-
-    #[test]
-    fn read_code_450_in_binary() {
-        // code 450 = 0x1C2, value = 37 (0x25)
-        let pair = read_in_binary(true, vec![0xC2, 0x01, 0x25, 0x00, 0x00, 0x00]);
-        assert_eq!(450, pair.code);
-        assert_eq!(37, pair.assert_i32().expect("should be int"));
     }
 
     #[test]

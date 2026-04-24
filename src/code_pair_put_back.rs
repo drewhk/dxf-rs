@@ -1,25 +1,40 @@
-use crate::code_pair_iter::CodePairIter;
+use crate::code_pair_iter::TextCodePairIter;
 use crate::dxf_result::DxfResult;
 use crate::CodePair;
+use std::io::{BufRead, Cursor};
 
-pub(crate) struct CodePairPutBack {
+pub(crate) struct GenericCodePairPutBack<I> {
     top: Vec<DxfResult<CodePair>>,
-    iter: Box<dyn CodePairIter>,
+    iter: I,
 }
 
-impl CodePairPutBack {
-    pub fn from_code_pair_iter(iter: Box<dyn CodePairIter>) -> Self {
-        CodePairPutBack { top: vec![], iter }
+pub(crate) type CodePairPutBack = GenericCodePairPutBack<TextCodePairIter<Cursor<Vec<u8>>>>;
+
+impl GenericCodePairPutBack<TextCodePairIter<Cursor<Vec<u8>>>> {
+    pub fn from_code_pair_iter(iter: TextCodePairIter<Cursor<Vec<u8>>>) -> Self {
+        GenericCodePairPutBack { top: vec![], iter }
     }
+}
+
+impl<I> GenericCodePairPutBack<I>
+where
+    I: Iterator<Item = DxfResult<CodePair>>,
+{
     pub fn put_back(&mut self, item: DxfResult<CodePair>) {
         self.top.push(item);
     }
+}
+
+impl<T: BufRead> GenericCodePairPutBack<TextCodePairIter<T>> {
     pub fn read_as_utf8(&mut self) {
         self.iter.read_as_utf8()
     }
 }
 
-impl Iterator for CodePairPutBack {
+impl<I> Iterator for GenericCodePairPutBack<I>
+where
+    I: Iterator<Item = DxfResult<CodePair>>,
+{
     type Item = DxfResult<CodePair>;
 
     fn next(&mut self) -> Option<DxfResult<CodePair>> {

@@ -213,13 +213,13 @@ fn generate_table_reader(fun: &mut String, element: &Element) {
         fun.push_str(
             "                                    extension_data::EXTENSION_DATA_GROUP => {\n",
         );
-        fun.push_str("                                        let group = ExtensionGroup::read_group(pair.assert_string()?, iter, pair.offset)?;\n");
+        fun.push_str("                                        let group = ExtensionGroup::read_group(pair.assert_str()?, iter, pair.offset)?;\n");
         fun.push_str(
             "                                        item.extension_data_groups.push(group);\n",
         );
         fun.push_str("                                    },\n");
         fun.push_str("                                    x_data::XDATA_APPLICATIONNAME => {\n");
-        fun.push_str("                                        let x = XData::read_item(pair.assert_string()?, iter)?;\n");
+        fun.push_str("                                        let x = XData::read_item(pair.assert_str()?, iter)?;\n");
         fun.push_str("                                        item.x_data.push(x);\n");
         fun.push_str("                                    },\n");
         fun.push_str(

@@ -161,12 +161,12 @@ impl Block {
                         _ => {
                             // specific to the BLOCK
                             match pair.code {
-                                1 => current.xref_path_name = pair.assert_string()?,
-                                2 => current.name = pair.assert_string()?,
+                                1 => current.xref_path_name = pair.into_string()?,
+                                2 => current.name = pair.into_string()?,
                                 3 => (), // another instance of the name
-                                4 => current.description = pair.assert_string()?,
+                                4 => current.description = pair.into_string()?,
                                 5 => current.handle = pair.as_handle()?,
-                                8 => current.layer = LayerId::named(pair.assert_string()?),
+                                8 => current.layer = LayerId::named(pair.into_string()?),
                                 10 => current.base_point.x = pair.assert_f64()?,
                                 20 => current.base_point.y = pair.assert_f64()?,
                                 30 => current.base_point.z = pair.assert_f64()?,
@@ -175,14 +175,14 @@ impl Block {
                                 330 => current.__owner_handle = pair.as_handle()?,
                                 extension_data::EXTENSION_DATA_GROUP => {
                                     let group = ExtensionGroup::read_group(
-                                        pair.assert_string()?,
+                                        pair.assert_str()?,
                                         iter,
                                         pair.offset,
                                     )?;
                                     current.extension_data_groups.push(group);
                                 }
                                 x_data::XDATA_APPLICATIONNAME => {
-                                    let x = XData::read_item(pair.assert_string()?, iter)?;
+                                    let x = XData::read_item(pair.assert_str()?, iter)?;
                                     current.x_data.push(x);
                                 }
                                 _ => (), // unsupported code pair

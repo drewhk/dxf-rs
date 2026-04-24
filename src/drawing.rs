@@ -21,7 +21,7 @@ use crate::object_iter::ObjectIter;
 use crate::block::Block;
 use crate::class::Class;
 
-use crate::code_pair_iter::{new_code_pair_iter_from_reader, CodePairIter};
+use crate::code_pair_iter::{new_code_pair_iter_from_reader, TextCodePairIter};
 use crate::code_pair_writer::CodePairWriter;
 
 use crate::thumbnail;
@@ -126,8 +126,8 @@ impl Drawing {
             }
         }
     }
-    /// Loads a `Drawing` from the specified `CodePairIter`.
-    pub(crate) fn load_from_iter(iter: Box<dyn CodePairIter>) -> DxfResult<Drawing> {
+    /// Loads a `Drawing` from the specified text DXF iterator.
+    pub(crate) fn load_from_iter(iter: TextCodePairIter<Cursor<Vec<u8>>>) -> DxfResult<Drawing> {
         let mut drawing = Drawing::new();
         drawing.clear();
         let mut iter = CodePairPutBack::from_code_pair_iter(iter);

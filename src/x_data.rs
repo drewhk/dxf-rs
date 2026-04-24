@@ -50,11 +50,11 @@ pub enum XDataItem {
 
 impl XData {
     pub(crate) fn read_item(
-        application_name: String,
+        application_name: &str,
         iter: &mut CodePairPutBack,
     ) -> DxfResult<XData> {
         let mut xdata = XData {
-            application_name,
+            application_name: application_name.to_string(),
             items: vec![],
         };
         loop {
@@ -72,7 +72,7 @@ impl XData {
                 iter.put_back(Ok(pair));
                 break;
             }
-            xdata.items.push(XDataItem::read_item(&pair, iter)?);
+            xdata.items.push(XDataItem::read_item(pair, iter)?);
         }
         Ok(xdata)
     }
@@ -91,9 +91,9 @@ impl XData {
 }
 
 impl XDataItem {
-    fn read_item(pair: &CodePair, iter: &mut CodePairPutBack) -> DxfResult<XDataItem> {
+    fn read_item(pair: CodePair, iter: &mut CodePairPutBack) -> DxfResult<XDataItem> {
         match pair.code {
-            XDATA_STRING => Ok(XDataItem::Str(pair.assert_string()?)),
+            XDATA_STRING => Ok(XDataItem::Str(pair.into_string()?)),
             XDATA_CONTROLGROUP => {
                 let mut items = vec![];
                 loop {
@@ -115,11 +115,11 @@ impl XDataItem {
                         break;
                     }
 
-                    items.push(XDataItem::read_item(&pair, iter)?);
+                    items.push(XDataItem::read_item(pair, iter)?);
                 }
                 Ok(XDataItem::ControlGroup(items))
             }
-            XDATA_LAYER => Ok(XDataItem::LayerName(pair.assert_string()?)),
+            XDATA_LAYER => Ok(XDataItem::LayerName(pair.into_string()?)),
             XDATA_BINARYDATA => {
                 let mut data = vec![];
                 parse_hex_string(pair.assert_str()?, &mut data, pair.offset)?;

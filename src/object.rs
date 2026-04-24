@@ -331,7 +331,7 @@ impl Object {
             let pair = next_pair!(iter);
             match pair.code {
                 1 => {
-                    data.name = pair.assert_string()?;
+                    data.name = pair.into_string()?;
                 }
                 70 => {
                     data.field = pair.assert_i16()?;
@@ -347,7 +347,7 @@ impl Object {
 
                 // column headers
                 2 => {
-                    data.column_names.push(pair.assert_string()?);
+                    data.column_names.push(pair.into_string()?);
                 }
                 92 => {
                     _current_column_code = pair.assert_i32()?;
@@ -360,7 +360,7 @@ impl Object {
                     data.set_value(
                         current_row,
                         current_column,
-                        DataTableValue::Str(pair.assert_string()?),
+                        DataTableValue::Str(pair.into_string()?),
                     );
                 }
                 40 => {
@@ -452,7 +452,7 @@ impl Object {
             let pair = next_pair!(iter);
             match pair.code {
                 3 => {
-                    last_entry_name = pair.assert_string()?;
+                    last_entry_name = pair.into_string()?;
                 }
                 280 => {
                     dict.is_hard_owner = as_bool(pair.assert_i16()?);
@@ -485,7 +485,7 @@ impl Object {
             let pair = next_pair!(iter);
             match pair.code {
                 3 => {
-                    last_entry_name = pair.assert_string()?;
+                    last_entry_name = pair.into_string()?;
                 }
                 281 => {
                     dict.duplicate_record_handling = enum_from_number!(
@@ -525,7 +525,7 @@ impl Object {
             } else {
                 match pair.code {
                     1 => {
-                        layout.layout_name = pair.assert_string()?;
+                        layout.layout_name = pair.into_string()?;
                     }
                     10 => {
                         layout.minimum_limits.x = pair.assert_f64()?;
@@ -683,34 +683,34 @@ impl Object {
             let pair = next_pair!(iter);
             match pair.code {
                 1 => {
-                    mat.name = pair.assert_string()?;
+                    mat.name = pair.into_string()?;
                 }
                 2 => {
-                    mat.description = pair.assert_string()?;
+                    mat.description = pair.into_string()?;
                 }
                 3 => {
                     if !read_diffuse_map_file_name {
-                        mat.diffuse_map_file_name = pair.assert_string()?;
+                        mat.diffuse_map_file_name = pair.into_string()?;
                         read_diffuse_map_file_name = true;
                     } else {
-                        mat.normal_map_file_name = pair.assert_string()?;
+                        mat.normal_map_file_name = pair.into_string()?;
                         is_reading_normal = true;
                     }
                 }
                 4 => {
-                    mat.normal_map_file_name = pair.assert_string()?;
+                    mat.normal_map_file_name = pair.into_string()?;
                 }
                 6 => {
-                    mat.reflection_map_file_name = pair.assert_string()?;
+                    mat.reflection_map_file_name = pair.into_string()?;
                 }
                 7 => {
-                    mat.opacity_map_file_name = pair.assert_string()?;
+                    mat.opacity_map_file_name = pair.into_string()?;
                 }
                 8 => {
-                    mat.bump_map_file_name = pair.assert_string()?;
+                    mat.bump_map_file_name = pair.into_string()?;
                 }
                 9 => {
-                    mat.refraction_map_file_name = pair.assert_string()?;
+                    mat.refraction_map_file_name = pair.into_string()?;
                 }
                 40 => {
                     mat.ambient_color_factor = pair.assert_f64()?;
@@ -1029,16 +1029,16 @@ impl Object {
                     mat.is_anonymous = pair.assert_bool()?;
                 }
                 300 => {
-                    mat.gen_proc_name = pair.assert_string()?;
+                    mat.gen_proc_name = pair.into_string()?;
                 }
                 301 => {
-                    mat.gen_proc_text_value = pair.assert_string()?;
+                    mat.gen_proc_text_value = pair.into_string()?;
                 }
                 420 => {
                     mat.gen_proc_color_rgb_value = pair.assert_i32()?;
                 }
                 430 => {
-                    mat.gen_proc_color_name = pair.assert_string()?;
+                    mat.gen_proc_color_name = pair.into_string()?;
                 }
                 460 => {
                     mat.color_bleed_scale = pair.assert_f64()?;
@@ -1081,13 +1081,13 @@ impl Object {
             let pair = next_pair!(iter);
             match pair.code {
                 2 => {
-                    mline.style_name = pair.assert_string()?;
+                    mline.style_name = pair.into_string()?;
                 }
                 3 => {
-                    mline.description = pair.assert_string()?;
+                    mline.description = pair.into_string()?;
                 }
                 6 => {
-                    mline.__element_line_types.push(pair.assert_string()?);
+                    mline.__element_line_types.push(pair.into_string()?);
                 }
                 49 => {
                     mline.__element_offsets.push(pair.assert_f64()?);
@@ -1284,16 +1284,16 @@ impl Object {
             let pair = next_pair!(iter);
             match pair.code {
                 1 => {
-                    ss.sun_setup_name = pair.assert_string()?;
+                    ss.sun_setup_name = pair.into_string()?;
                 }
                 2 => {
-                    ss.description = pair.assert_string()?;
+                    ss.description = pair.into_string()?;
                 }
                 3 => {
-                    ss.sheet_set_name = pair.assert_string()?;
+                    ss.sheet_set_name = pair.into_string()?;
                 }
                 4 => {
-                    ss.sheet_subset_name = pair.assert_string()?;
+                    ss.sheet_subset_name = pair.into_string()?;
                 }
                 40 => {
                     ss.spacing = pair.assert_f64()?;
@@ -1393,7 +1393,7 @@ impl Object {
             let pair = next_pair!(iter);
             match pair.code {
                 3 => {
-                    ts.description = pair.assert_string()?;
+                    ts.description = pair.into_string()?;
                 }
                 7 => {
                     iter.put_back(Ok(pair)); // let the TableCellStyle reader parse this

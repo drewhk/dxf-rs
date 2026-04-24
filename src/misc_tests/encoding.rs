@@ -277,22 +277,14 @@ EOF"
 
 #[test]
 fn read_binary_file() {
-    // `diamond-bin.dxf` is a pre-R13 binary file
-    let drawing = unwrap_drawing(Drawing::load_file("./src/misc_tests/diamond-bin.dxf"));
-    let entities = drawing.entities().collect::<Vec<_>>();
-    assert_eq!(12, entities.len());
-    match entities[0].specific {
-        EntityType::Line(ref line) => {
-            assert_eq!(Point::new(45.0, 45.0, 0.0), line.p1);
-            assert_eq!(Point::new(45.0, -45.0, 0.0), line.p2);
-        }
-        _ => panic!("expected a line"),
-    }
+    // binary DXF support is intentionally disabled in this fork
+    let err = Drawing::load_file("./src/misc_tests/diamond-bin.dxf").unwrap_err();
+    assert!(matches!(err, DxfError::InvalidBinaryFile));
 }
 
 #[test]
 fn read_binary_file_post_r13() {
-    // post R13 binary files have 2 byte codes and single byte booleans
+    // post R13 binary files are intentionally rejected in this fork
     let data = vec![
         // binary header
         b'A', b'u', b't', b'o', b'C', b'A', b'D', b' ', b'B', b'i', b'n', b'a', b'r', b'y', b' ',
@@ -304,8 +296,8 @@ fn read_binary_file_post_r13() {
         0x00, 0x00, b'E', b'N', b'D', b'S', b'E', b'C', 0x00, // 0/ENDSEC
         0x00, 0x00, b'E', b'O', b'F', 0x00, // 0/EOF
     ];
-    let drawing = Drawing::load(&mut data.as_slice()).unwrap();
-    assert!(drawing.header.display_linewieght_in_model_and_layout_tab);
+    let err = Drawing::load(&mut data.as_slice()).unwrap_err();
+    assert!(matches!(err, DxfError::InvalidBinaryFile));
 }
 
 #[test]
@@ -323,16 +315,8 @@ fn read_binary_file_after_writing() {
         drawing.save_binary(&mut buf).ok().unwrap();
         buf.seek(SeekFrom::Start(0)).ok().unwrap();
         let mut reader = BufReader::new(&mut buf);
-        let drawing = unwrap_drawing(Drawing::load(&mut reader));
-        let entities = drawing.entities().collect::<Vec<_>>();
-        assert_eq!(1, entities.len());
-        match entities[0].specific {
-            EntityType::Line(ref line) => {
-                assert_eq!(Point::new(1.1, 2.2, 3.3), line.p1);
-                assert_eq!(Point::new(4.4, 5.5, 6.6), line.p2);
-            }
-            _ => panic!("expected a line"),
-        }
+        let err = Drawing::load(&mut reader).unwrap_err();
+        assert!(matches!(err, DxfError::InvalidBinaryFile));
     }
 }
 

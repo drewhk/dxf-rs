@@ -22,15 +22,14 @@ pub enum ExtensionGroupItem {
 
 impl ExtensionGroup {
     pub(crate) fn read_group(
-        application_name: String,
+        application_name: &str,
         iter: &mut CodePairPutBack,
         offset: usize,
     ) -> DxfResult<ExtensionGroup> {
         if !application_name.starts_with('{') {
             return Err(DxfError::ParseError(offset));
         }
-        let mut application_name = application_name;
-        application_name.remove(0);
+        let application_name = application_name[1..].to_string();
 
         let mut items = vec![];
         loop {
@@ -40,7 +39,7 @@ impl ExtensionGroup {
                 None => return Err(DxfError::UnexpectedEndOfInput),
             };
             if pair.code == EXTENSION_DATA_GROUP {
-                let name = pair.assert_string()?;
+                let name = pair.assert_str()?;
                 if name == "}" {
                     // end of group
                     break;

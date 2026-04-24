@@ -412,16 +412,6 @@ macro_rules! try_into_option {
     };
 }
 
-// safely unwrap an Option<DxfResult<T>>
-macro_rules! try_from_dxf_result {
-    ($expr : expr) => {
-        match $expr {
-            Ok(v) => v,
-            Err(e) => return Some(Err(e)),
-        }
-    };
-}
-
 // safely unwrap an Option<io::Result<T>> into Err()
 macro_rules! try_option_io_result_into_err {
     ($expr : expr) => {
@@ -478,11 +468,6 @@ macro_rules! vec_last {
     };
 }
 
-pub(crate) fn read_u8_strict<T: Read>(reader: &mut T) -> DxfResult<u8> {
-    let u = try_from_option_io_result!(read_u8(reader));
-    Ok(u)
-}
-
 pub(crate) fn read_i16<T: Read>(reader: &mut T) -> DxfResult<i16> {
     let a = try_from_option_io_result!(read_u8(reader));
     let b = try_from_option_io_result!(read_u8(reader));
@@ -495,19 +480,6 @@ pub(crate) fn read_i32<T: Read>(reader: &mut T) -> DxfResult<i32> {
     let c = try_from_option_io_result!(read_u8(reader));
     let d = try_from_option_io_result!(read_u8(reader));
     Ok(LittleEndian::read_i32(&[a, b, c, d]))
-}
-
-#[allow(clippy::many_single_char_names)]
-pub(crate) fn read_i64<T: Read>(reader: &mut T) -> DxfResult<i64> {
-    let a = try_from_option_io_result!(read_u8(reader));
-    let b = try_from_option_io_result!(read_u8(reader));
-    let c = try_from_option_io_result!(read_u8(reader));
-    let d = try_from_option_io_result!(read_u8(reader));
-    let e = try_from_option_io_result!(read_u8(reader));
-    let f = try_from_option_io_result!(read_u8(reader));
-    let g = try_from_option_io_result!(read_u8(reader));
-    let h = try_from_option_io_result!(read_u8(reader));
-    Ok(LittleEndian::read_i64(&[a, b, c, d, e, f, g, h]))
 }
 
 pub(crate) fn read_f32<T: Read>(reader: &mut T) -> DxfResult<f32> {
@@ -581,7 +553,8 @@ fn parse_hex_string_test() {
 #[cfg(test)]
 #[allow(dead_code)]
 pub mod tests {
-    use crate::code_pair_iter::DirectCodePairIter;
+    use crate::code_pair_writer::CodePairWriter;
+    use crate::enums::AcadVersion;
     use crate::*;
     use std::io::{BufRead, BufReader, Cursor, Seek, SeekFrom};
 
@@ -594,9 +567,12 @@ pub mod tests {
 
     pub fn drawing_from_pairs(pairs: Vec<CodePair>) -> Drawing {
         println!("reading from pairs: {pairs:?}");
-        let iter = DirectCodePairIter::new(pairs);
-        let iter = Box::new(iter);
-        unwrap_drawing(Drawing::load_from_iter(iter))
+        let mut bytes = Vec::new();
+        let mut writer = CodePairWriter::new(&mut bytes, true, true, AcadVersion::R2018);
+        for pair in &pairs {
+            writer.write_code_pair(pair).unwrap();
+        }
+        unwrap_drawing(Drawing::load(&mut bytes.as_slice()))
     }
 
     pub fn parse_drawing(s: &str) -> Drawing {
