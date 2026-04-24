@@ -1,6 +1,5 @@
 use std::env;
 use std::fs;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -132,10 +131,10 @@ fn bench_load_from_memory_group(c: &mut Criterion, group_name: &str, parse_x_dat
             &input.bytes,
             |b, bytes| {
                 b.iter_batched(
-                    || Cursor::new(bytes.as_slice()),
-                    |mut cursor| {
-                        let drawing = Drawing::load_with_options(
-                            &mut cursor,
+                    || bytes.clone(),
+                    |bytes| {
+                        let drawing = Drawing::load_from_bytes_with_options(
+                            bytes,
                             LoadOptions { parse_x_data },
                         )
                         .expect("failed to load benchmark DXF");

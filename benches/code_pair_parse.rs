@@ -1,13 +1,12 @@
 use std::env;
 use std::fs;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use criterion::{
     criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion, SamplingMode, Throughput,
 };
-use dxf::parse_code_pairs_with_encoding;
+use dxf::parse_code_pairs_from_bytes_with_encoding;
 use glob::glob;
 
 struct BenchmarkInput {
@@ -132,11 +131,13 @@ fn bench_code_pair_parse(c: &mut Criterion) {
             &input.bytes,
             |b, bytes| {
                 b.iter_batched(
-                    || Cursor::new(bytes.as_slice()),
-                    |mut cursor| {
-                        let summary =
-                            parse_code_pairs_with_encoding(&mut cursor, encoding_rs::WINDOWS_1252)
-                                .expect("failed to parse code pairs for benchmark DXF");
+                    || bytes.clone(),
+                    |bytes| {
+                        let summary = parse_code_pairs_from_bytes_with_encoding(
+                            bytes,
+                            encoding_rs::WINDOWS_1252,
+                        )
+                        .expect("failed to parse code pairs for benchmark DXF");
                         criterion::black_box(summary);
                     },
                     BatchSize::SmallInput,

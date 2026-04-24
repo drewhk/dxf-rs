@@ -1,17 +1,16 @@
 use crate::code_pair_iter::TextCodePairIter;
 use crate::dxf_result::DxfResult;
 use crate::CodePair;
-use std::io::{BufRead, Cursor};
 
 pub(crate) struct GenericCodePairPutBack<I> {
     top: Vec<DxfResult<CodePair>>,
     iter: I,
 }
 
-pub(crate) type CodePairPutBack = GenericCodePairPutBack<TextCodePairIter<Cursor<Vec<u8>>>>;
+pub(crate) type CodePairPutBack = GenericCodePairPutBack<TextCodePairIter>;
 
-impl GenericCodePairPutBack<TextCodePairIter<Cursor<Vec<u8>>>> {
-    pub fn from_code_pair_iter(iter: TextCodePairIter<Cursor<Vec<u8>>>) -> Self {
+impl GenericCodePairPutBack<TextCodePairIter> {
+    pub fn from_code_pair_iter(iter: TextCodePairIter) -> Self {
         GenericCodePairPutBack { top: vec![], iter }
     }
 }
@@ -25,7 +24,7 @@ where
     }
 }
 
-impl<T: BufRead> GenericCodePairPutBack<TextCodePairIter<T>> {
+impl GenericCodePairPutBack<TextCodePairIter> {
     pub fn read_as_utf8(&mut self) {
         self.iter.read_as_utf8()
     }

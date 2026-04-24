@@ -1,7 +1,6 @@
 use std::env;
 use std::fs;
 use std::hint::black_box;
-use std::io::Cursor;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -29,9 +28,8 @@ fn main() {
     let start = Instant::now();
     for i in 0..iterations {
         let iter_start = Instant::now();
-        let mut cursor = Cursor::new(bytes.as_slice());
-        let drawing = Drawing::load_with_options(
-            &mut cursor,
+        let drawing = Drawing::load_from_bytes_with_options(
+            bytes.clone(),
             LoadOptions {
                 parse_x_data: false,
             },

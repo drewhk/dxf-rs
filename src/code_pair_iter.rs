@@ -6,7 +6,8 @@ use crate::{
 use crate::code_pair_value::un_escape_ascii_to_unicode;
 use crate::helper_functions::*;
 use encoding_rs::Encoding;
-use std::io::{BufRead, Cursor, Read};
+use memchr::memchr;
+use std::io::{Cursor, Read};
 use std::str;
 
 /// A compact sink used for code-pair parsing benchmarks.
@@ -61,6 +62,65 @@ impl CodePairSummary {
     }
 }
 
+fn trim_ascii_whitespace(bytes: &[u8]) -> &[u8] {
+    let mut start = 0;
+    let mut end = bytes.len();
+    while start < end && bytes[start].is_ascii_whitespace() {
+        start += 1;
+    }
+    while start < end && bytes[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    &bytes[start..end]
+}
+
+fn bytes_to_str_for_parse(bytes: &[u8]) -> DxfResult<&str> {
+    let bytes = trim_ascii_whitespace(bytes);
+    if bytes.is_ascii() {
+        Ok(unsafe { str::from_utf8_unchecked(bytes) })
+    } else {
+        match str::from_utf8(bytes) {
+            Ok(v) => Ok(v),
+            Err(_) => Err(DxfError::MalformedString),
+        }
+    }
+}
+
+fn parse_i32_bytes(bytes: &[u8], offset: usize) -> DxfResult<i32> {
+    match bytes_to_str_for_parse(bytes)?.parse::<i32>() {
+        Ok(value) => Ok(value),
+        Err(error) => Err(DxfError::ParseIntError(error, offset)),
+    }
+}
+
+fn parse_i64_bytes(bytes: &[u8], offset: usize) -> DxfResult<i64> {
+    match bytes_to_str_for_parse(bytes)?.parse::<i64>() {
+        Ok(value) => Ok(value),
+        Err(error) => Err(DxfError::ParseIntError(error, offset)),
+    }
+}
+
+fn parse_f64_bytes(bytes: &[u8], offset: usize) -> DxfResult<f64> {
+    match bytes_to_str_for_parse(bytes)?.parse::<f64>() {
+        Ok(value) => Ok(value),
+        Err(error) => Err(DxfError::ParseFloatError(error, offset)),
+    }
+}
+
+fn parse_i16_bytes(bytes: &[u8], offset: usize) -> DxfResult<i16> {
+    let bytes = trim_ascii_whitespace(bytes);
+    let looks_like_float = bytes
+        .iter()
+        .any(|&b| matches!(b, b'.' | b'e' | b'E'));
+    if looks_like_float {
+        return Ok(parse_f64_bytes(bytes, offset)? as i16);
+    }
+    match bytes_to_str_for_parse(bytes)?.parse::<i16>() {
+        Ok(value) => Ok(value),
+        Err(_) => Ok(parse_f64_bytes(bytes, offset)? as i16),
+    }
+}
+
 /// Directly returns code pairs; primarily used in tests.
 #[cfg(test)]
 pub(crate) struct DirectCodePairIter {
@@ -89,120 +149,142 @@ impl DirectCodePairIter {
     }
 }
 
-/// Returns code pairs as read from text.  Handles the most common DXF files and when parsed from strings.
-pub(crate) struct TextCodePairIter<T: BufRead> {
-    reader: T,
+/// Returns code pairs as read from text. Handles the common text DXF path over an in-memory buffer.
+pub(crate) struct TextCodePairIter {
+    bytes: Vec<u8>,
+    pos: usize,
     string_encoding: &'static Encoding,
     first_line: String,
     read_first_line: bool,
-    line_buffer: Vec<u8>,
     offset: usize,
 }
 
-impl<T: BufRead> Iterator for TextCodePairIter<T> {
+impl Iterator for TextCodePairIter {
     type Item = DxfResult<CodePair>;
     fn next(&mut self) -> Option<DxfResult<CodePair>> {
         self.read_code_pair()
     }
 }
 
-impl<T: BufRead> TextCodePairIter<T> {
+impl TextCodePairIter {
     pub fn new(
-        reader: T,
+        bytes: Vec<u8>,
+        pos: usize,
         string_encoding: &'static Encoding,
         first_line: String,
         offset: usize,
     ) -> Self {
         TextCodePairIter {
-            reader,
+            bytes,
+            pos,
             string_encoding,
             first_line,
             read_first_line: false,
-            line_buffer: Vec::new(),
             offset,
         }
     }
     pub fn read_as_utf8(&mut self) {
         self.string_encoding = encoding_rs::UTF_8;
     }
+    fn next_line_range(&mut self) -> Option<(usize, usize)> {
+        if self.pos >= self.bytes.len() {
+            return None;
+        }
+        let start = self.pos;
+        let end = match memchr(b'\n', &self.bytes[start..]) {
+            Some(index) => {
+                self.pos = start + index + 1;
+                start + index
+            }
+            None => {
+                self.pos = self.bytes.len();
+                self.bytes.len()
+            }
+        };
+        Some((start, end))
+    }
     fn read_code_pair(&mut self) -> Option<DxfResult<CodePair>> {
         // Read code.  If no line is available, fail gracefully.
-        let code_line;
         if self.read_first_line {
             self.offset += 1;
-            if let Err(e) = read_line_bytes_into(&mut self.reader, true, &mut self.line_buffer) {
-                return Some(Err(e));
-            }
-            code_line = match str::from_utf8(&self.line_buffer) {
-                Ok(v) => v.trim(),
-                Err(_) => return Some(Err(DxfError::MalformedString)),
+            let code_offset = self.offset;
+            let (start, end) = match self.next_line_range() {
+                Some(range) => range,
+                None => return None,
             };
+            let code_line_bytes = &self.bytes[start..end];
+            let code_line_bytes = trim_ascii_whitespace(code_line_bytes);
+            if code_line_bytes.is_empty() {
+                // might be an empty file only containing a newline
+                return None;
+            }
+            let code = try_into_option!(parse_i32_bytes(code_line_bytes, code_offset));
+            return self.read_value_code_pair(code, code_offset);
         } else {
             self.read_first_line = true;
 
             // .clone() is fine because it'll only ever be called once and the only valid
             // values that might be cloned are: "0" and "999"; all others are errors.
-            code_line = self.first_line.trim();
-        };
-        if code_line.is_empty() {
+            let code_line = self.first_line.trim();
+            if code_line.is_empty() {
             // might be an empty file only containing a newline
-            return None;
+                return None;
+            }
+            let code_offset = self.offset;
+            let code = try_into_option!(parse_i32(code_line, code_offset));
+            return self.read_value_code_pair(code, code_offset);
         }
-
-        let code_offset = self.offset;
-        let code = try_into_option!(parse_i32(code_line, code_offset));
-
+    }
+    fn read_value_code_pair(&mut self, code: i32, code_offset: usize) -> Option<DxfResult<CodePair>> {
         // Read value.  If no line is available die horribly.
         self.offset += 1;
-        if let Err(e) = read_line_bytes_into(&mut self.reader, false, &mut self.line_buffer) {
-            return Some(Err(e));
-        }
+        let value_offset = self.offset;
+        let string_encoding = self.string_encoding;
+        let (start, end) = match self.next_line_range() {
+            Some(range) => range,
+            None => return Some(Err(DxfError::UnexpectedEndOfInput)),
+        };
+        let line_buffer = &self.bytes[start..end];
 
         // construct the value pair
         let expected_type = match ExpectedType::new(code) {
             Some(t) => t,
-            None => return Some(Err(DxfError::UnexpectedEnumValue(self.offset))),
-        };
-        let value_str = || match str::from_utf8(&self.line_buffer) {
-            Ok(v) => Ok(v),
-            Err(_) => Err(DxfError::MalformedString),
+            None => return Some(Err(DxfError::UnexpectedEnumValue(value_offset))),
         };
         let value = match expected_type {
-            ExpectedType::Boolean => CodePairValue::Boolean(try_into_option!(parse_i16(
-                try_into_option!(value_str()),
-                self.offset
-            ))),
-            ExpectedType::Integer => CodePairValue::Integer(try_into_option!(parse_i32(
-                try_into_option!(value_str()),
-                self.offset
-            ))),
-            ExpectedType::Long => CodePairValue::Long(try_into_option!(parse_i64(
-                try_into_option!(value_str()),
-                self.offset
-            ))),
-            ExpectedType::Short => CodePairValue::Short(try_into_option!(parse_i16(
-                try_into_option!(value_str()),
-                self.offset
-            ))),
-            ExpectedType::Double => CodePairValue::Double(try_into_option!(parse_f64(
-                try_into_option!(value_str()),
-                self.offset
-            ))),
+            ExpectedType::Boolean => {
+                CodePairValue::Boolean(try_into_option!(parse_i16_bytes(line_buffer, value_offset)))
+            }
+            ExpectedType::Integer => {
+                CodePairValue::Integer(try_into_option!(parse_i32_bytes(line_buffer, value_offset)))
+            }
+            ExpectedType::Long => {
+                CodePairValue::Long(try_into_option!(parse_i64_bytes(line_buffer, value_offset)))
+            }
+            ExpectedType::Short => {
+                CodePairValue::Short(try_into_option!(parse_i16_bytes(line_buffer, value_offset)))
+            }
+            ExpectedType::Double => {
+                CodePairValue::Double(try_into_option!(parse_f64_bytes(line_buffer, value_offset)))
+            }
             ExpectedType::Str => {
-                let raw_value_bytes = self
-                    .line_buffer
-                    .strip_suffix(b"\r")
-                    .unwrap_or(&self.line_buffer);
-                if let Ok(raw_value) = str::from_utf8(raw_value_bytes) {
-                    if let Some(value) = tokenized_string_code_pair_value(code, raw_value) {
-                        return Some(Ok(CodePair::new(code, value, code_offset)));
-                    }
-                }
+                let raw_value_bytes = line_buffer.strip_suffix(b"\r").unwrap_or(line_buffer);
+                let mut ascii_only = true;
                 let mut ascii_plain = true;
                 for &b in raw_value_bytes {
-                    if b >= 0x80 || b == b'^' || b == b'\\' {
+                    if b >= 0x80 {
+                        ascii_only = false;
                         ascii_plain = false;
                         break;
+                    }
+                    if b == b'^' || b == b'\\' {
+                        ascii_plain = false;
+                    }
+                }
+                if ascii_only {
+                    let raw_value = unsafe { str::from_utf8_unchecked(raw_value_bytes) };
+                    if let Some(value) = tokenized_string_code_pair_value(code, raw_value) {
+                        return Some(Ok(CodePair::new(code, value, code_offset)));
                     }
                 }
                 if ascii_plain {
@@ -215,11 +297,11 @@ impl<T: BufRead> TextCodePairIter<T> {
                     )));
                 }
 
-                let value_line = match decode_line(raw_value_bytes, self.string_encoding) {
+                let value_line = match decode_line(raw_value_bytes, string_encoding) {
                     Ok(v) => v,
                     Err(e) => return Some(Err(e)),
                 };
-                let value_line = if self.string_encoding == encoding_rs::WINDOWS_1252 {
+                let value_line = if string_encoding == encoding_rs::WINDOWS_1252 {
                     un_escape_ascii_to_unicode(value_line.as_ref())
                 } else {
                     value_line
@@ -229,8 +311,16 @@ impl<T: BufRead> TextCodePairIter<T> {
             }
             ExpectedType::Binary => {
                 let mut data = vec![];
-                match parse_hex_string(try_into_option!(value_str()).trim(), &mut data, self.offset)
-                {
+                let hex_bytes = trim_ascii_whitespace(line_buffer);
+                let hex_str = if hex_bytes.is_ascii() {
+                    unsafe { str::from_utf8_unchecked(hex_bytes) }
+                } else {
+                    match str::from_utf8(hex_bytes) {
+                        Ok(v) => v,
+                        Err(_) => return Some(Err(DxfError::MalformedString)),
+                    }
+                };
+                match parse_hex_string(hex_str, &mut data, value_offset) {
                     Ok(()) => CodePairValue::Binary(data),
                     Err(e) => return Some(Err(e)),
                 }
@@ -245,7 +335,7 @@ pub(crate) fn new_code_pair_iter_from_reader<T>(
     mut reader: T,
     string_encoding: &'static Encoding,
     first_line: String,
-) -> DxfResult<TextCodePairIter<Cursor<Vec<u8>>>>
+) -> DxfResult<TextCodePairIter>
 where
     T: Read,
 {
@@ -254,8 +344,24 @@ where
     }
     let mut bytes = vec![];
     reader.read_to_end(&mut bytes)?;
+    Ok(TextCodePairIter::new(bytes, 0, string_encoding, first_line, 1))
+}
+
+pub(crate) fn new_code_pair_iter_from_bytes(
+    bytes: Vec<u8>,
+    string_encoding: &'static Encoding,
+) -> DxfResult<TextCodePairIter> {
+    let (first_line, start_pos) = {
+        let mut cursor = Cursor::new(bytes.as_slice());
+        let first_line = read_line(&mut cursor, true, string_encoding)?;
+        (first_line, cursor.position() as usize)
+    };
+    if first_line == "AutoCAD Binary DXF" {
+        return Err(DxfError::InvalidBinaryFile);
+    }
     Ok(TextCodePairIter::new(
-        Cursor::new(bytes),
+        bytes,
+        start_pos,
         string_encoding,
         first_line,
         1,
@@ -272,6 +378,19 @@ where
 {
     let first_line = read_line(reader, true, encoding)?;
     let iter = new_code_pair_iter_from_reader(reader, encoding, first_line)?;
+    let mut summary = CodePairSummary::default();
+    for pair in iter {
+        summary.update(pair?);
+    }
+    Ok(summary)
+}
+
+#[doc(hidden)]
+pub fn parse_code_pairs_from_bytes_with_encoding(
+    bytes: Vec<u8>,
+    encoding: &'static Encoding,
+) -> DxfResult<CodePairSummary> {
+    let iter = new_code_pair_iter_from_bytes(bytes, encoding)?;
     let mut summary = CodePairSummary::default();
     for pair in iter {
         summary.update(pair?);
@@ -383,12 +502,12 @@ mod tests {
     use super::DirectCodePairIter;
 
     fn read_in_text(data: &str) -> CodePair {
-        let mut reader = TextCodePairIter::<&[u8]> {
-            reader: data.as_bytes(),
+        let mut reader = TextCodePairIter {
+            bytes: data.as_bytes().to_vec(),
+            pos: 0,
             string_encoding: encoding_rs::WINDOWS_1252,
             first_line: String::from("not-important"),
             read_first_line: true,
-            line_buffer: Vec::new(),
             offset: 0,
         };
         reader.read_code_pair().unwrap().unwrap()

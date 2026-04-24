@@ -1,11 +1,10 @@
 use std::env;
 use std::fs;
 use std::hint::black_box;
-use std::io::Cursor;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use dxf::parse_code_pairs_with_encoding;
+use dxf::parse_code_pairs_from_bytes_with_encoding;
 
 fn main() {
     let path = env::args_os()
@@ -29,8 +28,7 @@ fn main() {
     let start = Instant::now();
     for i in 0..iterations {
         let iter_start = Instant::now();
-        let mut cursor = Cursor::new(bytes.as_slice());
-        let summary = parse_code_pairs_with_encoding(&mut cursor, encoding_rs::WINDOWS_1252)
+        let summary = parse_code_pairs_from_bytes_with_encoding(bytes.clone(), encoding_rs::WINDOWS_1252)
             .expect("failed to parse code pairs");
         black_box(summary);
         println!("iteration {}: {:?}", i + 1, iter_start.elapsed());

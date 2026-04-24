@@ -168,8 +168,45 @@ impl Drawing {
             }
         })
     }
+    /// Loads a `Drawing` from an owned byte buffer using the default text encoding.
+    pub fn load_from_bytes(bytes: Vec<u8>) -> DxfResult<Drawing> {
+        Drawing::load_from_bytes_with_options(bytes, LoadOptions::default())
+    }
+    /// Loads a `Drawing` from an owned byte buffer using the default text encoding and options.
+    pub fn load_from_bytes_with_options(bytes: Vec<u8>, options: LoadOptions) -> DxfResult<Drawing> {
+        Drawing::load_from_bytes_with_encoding_and_options(bytes, encoding_rs::WINDOWS_1252, options)
+    }
+    /// Loads a `Drawing` from an owned byte buffer using the specified text encoding.
+    pub fn load_from_bytes_with_encoding(
+        bytes: Vec<u8>,
+        encoding: &'static Encoding,
+    ) -> DxfResult<Drawing> {
+        Drawing::load_from_bytes_with_encoding_and_options(bytes, encoding, LoadOptions::default())
+    }
+    /// Loads a `Drawing` from an owned byte buffer using the specified text encoding and options.
+    pub fn load_from_bytes_with_encoding_and_options(
+        bytes: Vec<u8>,
+        encoding: &'static Encoding,
+        options: LoadOptions,
+    ) -> DxfResult<Drawing> {
+        let mut cursor = Cursor::new(bytes.as_slice());
+        let first_line = read_line(&mut cursor, true, encoding)?;
+        let start_pos = cursor.position() as usize;
+        crate::x_data::with_xdata_parsing_enabled(options.parse_x_data, move || match &*first_line {
+            "AutoCAD DXB 1.0" => {
+                let mut cursor = Cursor::new(bytes);
+                cursor.set_position(start_pos as u64);
+                let mut reader = DxbReader::new(&mut cursor);
+                reader.load()
+            }
+            _ => {
+                let iter = TextCodePairIter::new(bytes, start_pos, encoding, first_line, 1);
+                Drawing::load_from_iter(iter)
+            }
+        })
+    }
     /// Loads a `Drawing` from the specified text DXF iterator.
-    pub(crate) fn load_from_iter(iter: TextCodePairIter<Cursor<Vec<u8>>>) -> DxfResult<Drawing> {
+    pub(crate) fn load_from_iter(iter: TextCodePairIter) -> DxfResult<Drawing> {
         let mut drawing = Drawing::new();
         drawing.clear();
         let mut iter = CodePairPutBack::from_code_pair_iter(iter);

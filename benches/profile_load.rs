@@ -1,7 +1,6 @@
 use std::env;
 use std::fs;
 use std::hint::black_box;
-use std::io::Cursor;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -29,8 +28,7 @@ fn main() {
     let start = Instant::now();
     for i in 0..iterations {
         let iter_start = Instant::now();
-        let mut cursor = Cursor::new(bytes.as_slice());
-        let drawing = Drawing::load(&mut cursor).expect("failed to load DXF");
+        let drawing = Drawing::load_from_bytes(bytes.clone()).expect("failed to load DXF");
         let entity_count = drawing.entities().count();
         black_box(drawing);
         println!(
