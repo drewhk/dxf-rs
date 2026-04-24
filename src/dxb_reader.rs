@@ -156,7 +156,9 @@ impl<T: Read> DxbReader<T> {
         }
 
         let mut gathered_entities = vec![];
-        collect_entities(&mut entities.into_iter(), |entity| gathered_entities.push(entity))?;
+        collect_entities(&mut entities.into_iter(), |entity| {
+            gathered_entities.push(entity)
+        })?;
         let mut drawing = Drawing::new();
         drawing.clear();
         match block_base {

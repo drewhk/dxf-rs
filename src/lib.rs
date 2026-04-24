@@ -131,7 +131,7 @@ mod table;
 mod thumbnail;
 
 mod drawing;
-pub use crate::drawing::Drawing;
+pub use crate::drawing::{Drawing, LoadOptions};
 
 mod drawing_item;
 pub use crate::drawing_item::{DrawingItem, DrawingItemMut};
@@ -173,6 +173,7 @@ pub mod objects {
 include!("expected_type.rs");
 
 mod code_pair_iter;
+pub use crate::code_pair_iter::{parse_code_pairs_with_encoding, CodePairSummary};
 mod code_pair_put_back;
 mod code_pair_writer;
 

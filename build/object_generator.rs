@@ -195,8 +195,11 @@ fn generate_base_object(fun: &mut String, element: &Element) {
     }
 
     fun.push_str("            x_data::XDATA_APPLICATIONNAME => {\n");
-    fun.push_str("                let x = XData::read_item(pair.assert_str()?, iter)?;\n");
-    fun.push_str("                self.x_data.push(x);\n");
+    fun.push_str(
+        "                if let Some(x) = XData::read_item(pair.assert_str()?, iter)? {\n",
+    );
+    fun.push_str("                    self.x_data.push(x);\n");
+    fun.push_str("                }\n");
     fun.push_str("            },\n");
     fun.push_str("            _ => return Ok(false), // unknown code\n");
     fun.push_str("        }\n");

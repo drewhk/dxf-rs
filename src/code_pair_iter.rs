@@ -9,6 +9,58 @@ use encoding_rs::Encoding;
 use std::io::{BufRead, Cursor, Read};
 use std::str;
 
+/// A compact sink used for code-pair parsing benchmarks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CodePairSummary {
+    pub pair_count: usize,
+    pub code_sum: i64,
+    pub offset_sum: usize,
+    pub string_count: usize,
+    pub string_bytes: usize,
+    pub binary_bytes: usize,
+    pub numeric_bits_xor: u64,
+}
+
+impl CodePairSummary {
+    fn update(&mut self, pair: CodePair) {
+        self.pair_count += 1;
+        self.code_sum = self.code_sum.wrapping_add(pair.code as i64);
+        self.offset_sum = self.offset_sum.wrapping_add(pair.offset);
+        match pair.value {
+            CodePairValue::Boolean(value) => {
+                self.numeric_bits_xor ^= value as u16 as u64;
+            }
+            CodePairValue::Integer(value) => {
+                self.numeric_bits_xor ^= value as u32 as u64;
+            }
+            CodePairValue::Long(value) => {
+                self.numeric_bits_xor ^= value as u64;
+            }
+            CodePairValue::Short(value) => {
+                self.numeric_bits_xor ^= value as u16 as u64;
+            }
+            CodePairValue::Double(value) => {
+                self.numeric_bits_xor ^= value.to_bits();
+            }
+            CodePairValue::TypeString(value) => {
+                self.string_count += 1;
+                self.string_bytes += value.as_str().len();
+            }
+            CodePairValue::SubclassMarker(value) => {
+                self.string_count += 1;
+                self.string_bytes += value.as_str().len();
+            }
+            CodePairValue::Str(value) => {
+                self.string_count += 1;
+                self.string_bytes += value.len();
+            }
+            CodePairValue::Binary(value) => {
+                self.binary_bytes += value.len();
+            }
+        }
+    }
+}
+
 /// Directly returns code pairs; primarily used in tests.
 #[cfg(test)]
 pub(crate) struct DirectCodePairIter {
@@ -154,7 +206,8 @@ impl<T: BufRead> TextCodePairIter<T> {
                     }
                 }
                 if ascii_plain {
-                    let value_line = unsafe { str::from_utf8_unchecked(raw_value_bytes) }.to_owned();
+                    let value_line =
+                        unsafe { str::from_utf8_unchecked(raw_value_bytes) }.to_owned();
                     return Some(Ok(CodePair::new(
                         code,
                         CodePairValue::Str(value_line),
@@ -207,6 +260,23 @@ where
         first_line,
         1,
     ))
+}
+
+#[doc(hidden)]
+pub fn parse_code_pairs_with_encoding<T>(
+    reader: &mut T,
+    encoding: &'static Encoding,
+) -> DxfResult<CodePairSummary>
+where
+    T: Read + ?Sized,
+{
+    let first_line = read_line(reader, true, encoding)?;
+    let iter = new_code_pair_iter_from_reader(reader, encoding, first_line)?;
+    let mut summary = CodePairSummary::default();
+    for pair in iter {
+        summary.update(pair?);
+    }
+    Ok(summary)
 }
 
 fn tokenized_string_code_pair_value(code: i32, value: &str) -> Option<CodePairValue> {

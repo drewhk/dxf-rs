@@ -44,5 +44,13 @@ harness = false
 name = "profile_load"
 harness = false
 
+[[bench]]
+name = "code_pair_parse"
+harness = false
+
+[[bench]]
+name = "profile_code_pair_parse"
+harness = false
+
 [profile.bench]
 debug = true

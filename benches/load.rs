@@ -7,7 +7,7 @@ use std::time::Duration;
 use criterion::{
     criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion, SamplingMode, Throughput,
 };
-use dxf::Drawing;
+use dxf::{Drawing, LoadOptions};
 use glob::glob;
 
 struct BenchmarkInput {
@@ -115,9 +115,9 @@ fn configure_criterion() -> Criterion {
         .warm_up_time(benchmark_warm_up_time())
 }
 
-fn bench_load_from_memory(c: &mut Criterion) {
+fn bench_load_from_memory_group(c: &mut Criterion, group_name: &str, parse_x_data: bool) {
     let inputs = benchmark_inputs();
-    let mut group = c.benchmark_group("load_from_memory");
+    let mut group = c.benchmark_group(group_name);
     group.sampling_mode(SamplingMode::Flat);
 
     for input in &inputs {
@@ -134,8 +134,11 @@ fn bench_load_from_memory(c: &mut Criterion) {
                 b.iter_batched(
                     || Cursor::new(bytes.as_slice()),
                     |mut cursor| {
-                        let drawing =
-                            Drawing::load(&mut cursor).expect("failed to load benchmark DXF");
+                        let drawing = Drawing::load_with_options(
+                            &mut cursor,
+                            LoadOptions { parse_x_data },
+                        )
+                        .expect("failed to load benchmark DXF");
                         criterion::black_box(drawing);
                     },
                     BatchSize::SmallInput,
@@ -145,6 +148,11 @@ fn bench_load_from_memory(c: &mut Criterion) {
     }
 
     group.finish();
+}
+
+fn bench_load_from_memory(c: &mut Criterion) {
+    bench_load_from_memory_group(c, "load_from_memory", true);
+    bench_load_from_memory_group(c, "load_from_memory_no_xdata", false);
 }
 
 criterion_group! {

@@ -441,8 +441,7 @@ impl Entity {
                                             None => {
                                                 match pair.code {
                                                     1 => {
-                                                        dimension_base.text =
-                                                            pair.into_string()?;
+                                                        dimension_base.text = pair.into_string()?;
                                                     }
                                                     2 => {
                                                         dimension_base.block_name =
@@ -1112,23 +1111,40 @@ impl Entity {
                 // vertex-specific pairs
                 10 => {
                     // start a new vertex
-                    poly.vertices.push(LwPolylineVertex::default());
-                    vec_last!(poly.vertices).x = pair.assert_f64()?;
+                    poly.vertices.push(LwPolylineVertex {
+                        x: pair.assert_f64()?,
+                        ..Default::default()
+                    });
                 }
                 20 => {
-                    vec_last!(poly.vertices).y = pair.assert_f64()?;
+                    poly.vertices
+                        .last_mut()
+                        .ok_or(DxfError::UnexpectedEmptySet)?
+                        .y = pair.assert_f64()?;
                 }
                 40 => {
-                    vec_last!(poly.vertices).starting_width = pair.assert_f64()?;
+                    poly.vertices
+                        .last_mut()
+                        .ok_or(DxfError::UnexpectedEmptySet)?
+                        .starting_width = pair.assert_f64()?;
                 }
                 41 => {
-                    vec_last!(poly.vertices).ending_width = pair.assert_f64()?;
+                    poly.vertices
+                        .last_mut()
+                        .ok_or(DxfError::UnexpectedEmptySet)?
+                        .ending_width = pair.assert_f64()?;
                 }
                 42 => {
-                    vec_last!(poly.vertices).bulge = pair.assert_f64()?;
+                    poly.vertices
+                        .last_mut()
+                        .ok_or(DxfError::UnexpectedEmptySet)?
+                        .bulge = pair.assert_f64()?;
                 }
                 91 => {
-                    vec_last!(poly.vertices).id = pair.assert_i32()?;
+                    poly.vertices
+                        .last_mut()
+                        .ok_or(DxfError::UnexpectedEmptySet)?
+                        .id = pair.assert_i32()?;
                 }
                 // other pairs
                 39 => {
@@ -1139,6 +1155,15 @@ impl Entity {
                 }
                 70 => {
                     poly.flags = i32::from(pair.assert_i16()?);
+                }
+                90 => {
+                    let vertex_count = pair.assert_i32()?;
+                    if vertex_count > 0 {
+                        let vertex_count = vertex_count as usize;
+                        if vertex_count > poly.vertices.len() {
+                            poly.vertices.reserve(vertex_count - poly.vertices.len());
+                        }
+                    }
                 }
                 210 => {
                     poly.extrusion_direction.x = pair.assert_f64()?;
@@ -1716,7 +1741,10 @@ mod tests {
 
     #[test]
     fn read_common_entity_fields() {
-        let drawing = from_section("ENTITIES", vec![CodePair::new_str(0, "LINE"), CodePair::new_str(8, "layer")]);
+        let drawing = from_section(
+            "ENTITIES",
+            vec![CodePair::new_str(0, "LINE"), CodePair::new_str(8, "layer")],
+        );
         let ent = drawing.entities().next().unwrap();
         assert_eq!(Some("layer"), drawing.layer_name(&ent.common.layer));
     }
@@ -2619,6 +2647,7 @@ mod tests {
             "ENTITIES",
             vec![
                 CodePair::new_str(0, "LWPOLYLINE"),
+                CodePair::new_i32(90, 2),
                 CodePair::new_f64(43, 43.0), // constant width
                 CodePair::new_f64(10, 1.1),  // vertex 1
                 CodePair::new_f64(20, 2.1),
@@ -2654,6 +2683,23 @@ mod tests {
                 assert!(approx_eq!(f64, 41.2, poly.vertices[1].ending_width));
                 assert!(approx_eq!(f64, 42.2, poly.vertices[1].bulge));
                 assert_eq!(92, poly.vertices[1].id);
+            }
+            _ => panic!("expected an LWPOLYLINE"),
+        }
+    }
+
+    #[test]
+    fn read_lw_polyline_reserves_vertices_from_declared_count() {
+        let drawing = from_section(
+            "ENTITIES",
+            vec![CodePair::new_str(0, "LWPOLYLINE"), CodePair::new_i32(90, 8)],
+        );
+        let entities = drawing.entities().collect::<Vec<_>>();
+        assert_eq!(1, entities.len());
+        match entities[0].specific {
+            EntityType::LwPolyline(ref poly) => {
+                assert_eq!(0, poly.vertices.len());
+                assert!(poly.vertices.capacity() >= 8);
             }
             _ => panic!("expected an LWPOLYLINE"),
         }

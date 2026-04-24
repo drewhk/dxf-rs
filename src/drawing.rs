@@ -30,11 +30,23 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Cursor, Read, Write};
 
 use itertools::put_back;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::iter::Iterator;
 use std::path::Path;
 
 pub(crate) const AUTO_REPLACE_HANDLE: Handle = Handle(0xFFFF_FFFF_FFFF_FFFF);
+
+/// Controls optional behaviors while loading a drawing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoadOptions {
+    pub parse_x_data: bool,
+}
+
+impl Default for LoadOptions {
+    fn default() -> Self {
+        Self { parse_x_data: true }
+    }
+}
 
 /// Represents a DXF drawing.
 #[derive(Debug, Clone)]
@@ -54,8 +66,16 @@ pub struct Drawing {
     __dim_styles: Vec<DimStyle>,
     /// Internal collection of layers.
     __layers: Vec<Layer>,
+    #[cfg_attr(feature = "serialize", serde(skip))]
+    __layer_name_index: HashMap<String, Handle>,
+    #[cfg_attr(feature = "serialize", serde(skip))]
+    __layer_name_index_dirty: bool,
     /// Internal collection of line types.
     __line_types: Vec<LineType>,
+    #[cfg_attr(feature = "serialize", serde(skip))]
+    __line_type_name_index: HashMap<String, Handle>,
+    #[cfg_attr(feature = "serialize", serde(skip))]
+    __line_type_name_index_dirty: bool,
     /// Internal collection of visual styles.
     __styles: Vec<Style>,
     /// Internal collection of user coordinate systems (UCS).
@@ -89,7 +109,11 @@ impl Drawing {
             __block_records: vec![],
             __dim_styles: vec![],
             __layers: vec![],
+            __layer_name_index: HashMap::new(),
+            __layer_name_index_dirty: false,
             __line_types: vec![],
+            __line_type_name_index: HashMap::new(),
+            __line_type_name_index_dirty: false,
             __styles: vec![],
             __ucss: vec![],
             __views: vec![],
@@ -107,15 +131,33 @@ impl Drawing {
     where
         T: Read + 'a + ?Sized,
     {
-        Drawing::load_with_encoding(reader, encoding_rs::WINDOWS_1252)
+        Drawing::load_with_options(reader, LoadOptions::default())
+    }
+    /// Loads a `Drawing` from anything that implements the `Read` trait using the default text encoding and options.
+    pub fn load_with_options<'a, T>(reader: &mut T, options: LoadOptions) -> DxfResult<Drawing>
+    where
+        T: Read + 'a + ?Sized,
+    {
+        Drawing::load_with_encoding_and_options(reader, encoding_rs::WINDOWS_1252, options)
     }
     /// Loads a `Drawing` from anything that implements the `Read` trait using the specified text encoding.
     pub fn load_with_encoding<T>(reader: &mut T, encoding: &'static Encoding) -> DxfResult<Drawing>
     where
         T: Read + ?Sized,
     {
+        Drawing::load_with_encoding_and_options(reader, encoding, LoadOptions::default())
+    }
+    /// Loads a `Drawing` from anything that implements the `Read` trait using the specified text encoding and options.
+    pub fn load_with_encoding_and_options<T>(
+        reader: &mut T,
+        encoding: &'static Encoding,
+        options: LoadOptions,
+    ) -> DxfResult<Drawing>
+    where
+        T: Read + ?Sized,
+    {
         let first_line = read_line(reader, true, encoding)?;
-        match &*first_line {
+        crate::x_data::with_xdata_parsing_enabled(options.parse_x_data, || match &*first_line {
             "AutoCAD DXB 1.0" => {
                 let mut reader = DxbReader::new(reader);
                 reader.load()
@@ -124,7 +166,7 @@ impl Drawing {
                 let iter = new_code_pair_iter_from_reader(reader, encoding, first_line)?;
                 Drawing::load_from_iter(iter)
             }
-        }
+        })
     }
     /// Loads a `Drawing` from the specified text DXF iterator.
     pub(crate) fn load_from_iter(iter: TextCodePairIter<Cursor<Vec<u8>>>) -> DxfResult<Drawing> {
@@ -144,16 +186,31 @@ impl Drawing {
     }
     /// Loads a `Drawing` from disk, using a `BufReader`.
     pub fn load_file(path: impl AsRef<Path>) -> DxfResult<Drawing> {
-        Drawing::load_file_with_encoding(path, encoding_rs::WINDOWS_1252)
+        Drawing::load_file_with_options(path, LoadOptions::default())
+    }
+    /// Loads a `Drawing` from disk using the default text encoding and options.
+    pub fn load_file_with_options(
+        path: impl AsRef<Path>,
+        options: LoadOptions,
+    ) -> DxfResult<Drawing> {
+        Drawing::load_file_with_encoding_and_options(path, encoding_rs::WINDOWS_1252, options)
     }
     /// Loads a `Drawing` from disk, using a `BufReader` with the specified text encoding.
     pub fn load_file_with_encoding(
         path: impl AsRef<Path>,
         encoding: &'static Encoding,
     ) -> DxfResult<Drawing> {
+        Drawing::load_file_with_encoding_and_options(path, encoding, LoadOptions::default())
+    }
+    /// Loads a `Drawing` from disk, using a `BufReader` with the specified text encoding and options.
+    pub fn load_file_with_encoding_and_options(
+        path: impl AsRef<Path>,
+        encoding: &'static Encoding,
+        options: LoadOptions,
+    ) -> DxfResult<Drawing> {
         let file = File::open(&path)?;
         let mut buf_reader = BufReader::new(file);
-        Drawing::load_with_encoding(&mut buf_reader, encoding)
+        Drawing::load_with_encoding_and_options(&mut buf_reader, encoding, options)
     }
     /// Writes a `Drawing` to anything that implements the `Write` trait.
     pub fn save<T>(&self, writer: &mut T) -> DxfResult<()>
@@ -304,6 +361,7 @@ impl Drawing {
     }
     /// Returns an iterator for all mutable layers.
     pub fn layers_mut(&mut self) -> impl Iterator<Item = &mut Layer> {
+        self.__layer_name_index_dirty = true;
         self.__layers.iter_mut()
     }
     /// Adds a layer to the `Drawing`.
@@ -313,6 +371,7 @@ impl Drawing {
     }
     /// Removes the specified `Layer` from the `Drawing`.
     pub fn remove_layer(&mut self, index: usize) -> Option<Layer> {
+        self.__layer_name_index_dirty = true;
         Drawing::remove_item(&mut self.__layers, index)
     }
     /// Returns an iterator for all line types.
@@ -329,10 +388,22 @@ impl Drawing {
     /// Resolves a line type identifier to a line type.
     pub fn line_type_by_id(&self, line_type_id: &LineTypeId) -> Option<&LineType> {
         match line_type_id {
-            LineTypeId::ByLayer => self.__line_types.iter().find(|line_type| line_type.name == "BYLAYER"),
-            LineTypeId::ByBlock => self.__line_types.iter().find(|line_type| line_type.name == "BYBLOCK"),
-            LineTypeId::Named(name) => self.__line_types.iter().find(|line_type| line_type.name == *name),
-            LineTypeId::Handle(handle) => self.__line_types.iter().find(|line_type| line_type.handle == *handle),
+            LineTypeId::ByLayer => self
+                .__line_types
+                .iter()
+                .find(|line_type| line_type.name == "BYLAYER"),
+            LineTypeId::ByBlock => self
+                .__line_types
+                .iter()
+                .find(|line_type| line_type.name == "BYBLOCK"),
+            LineTypeId::Named(name) => self
+                .__line_types
+                .iter()
+                .find(|line_type| line_type.name == *name),
+            LineTypeId::Handle(handle) => self
+                .__line_types
+                .iter()
+                .find(|line_type| line_type.handle == *handle),
         }
     }
     /// Resolves a line type identifier to a line type name.
@@ -348,6 +419,7 @@ impl Drawing {
     }
     /// Returns an iterator for all mutable line types.
     pub fn line_types_mut(&mut self) -> impl Iterator<Item = &mut LineType> {
+        self.__line_type_name_index_dirty = true;
         self.__line_types.iter_mut()
     }
     /// Adds a line type to the `Drawing`.
@@ -357,6 +429,7 @@ impl Drawing {
     }
     /// Removes the specified `LineType` from the `Drawing`.
     pub fn remove_line_type(&mut self, index: usize) -> Option<LineType> {
+        self.__line_type_name_index_dirty = true;
         Drawing::remove_item(&mut self.__line_types, index)
     }
     /// Returns an iterator for all styles.
@@ -512,7 +585,11 @@ impl Drawing {
         self.__block_records.clear();
         self.__dim_styles.clear();
         self.__layers.clear();
+        self.__layer_name_index.clear();
+        self.__layer_name_index_dirty = false;
         self.__line_types.clear();
+        self.__line_type_name_index.clear();
+        self.__line_type_name_index_dirty = false;
         self.__styles.clear();
         self.__ucss.clear();
         self.__views.clear();
@@ -716,8 +793,6 @@ impl Drawing {
             ent.common.line_type_name =
                 self.canonicalize_line_type_id(ent.common.line_type_name.clone());
         }
-        self.ensure_layer_is_present_for_block(&block);
-        self.ensure_line_type_is_present_for_block(&block);
         self.ensure_block_record_is_present_for_block(&mut block);
         self.ensure_block_entity_handles_are_set(&mut block);
         self.__blocks.push(block);
@@ -725,8 +800,7 @@ impl Drawing {
     }
     fn add_entity_no_handle_set(&mut self, mut entity: Entity) -> &Entity {
         entity.common.layer = self.canonicalize_layer_id(entity.common.layer);
-        entity.common.line_type_name =
-            self.canonicalize_line_type_id(entity.common.line_type_name);
+        entity.common.line_type_name = self.canonicalize_line_type_id(entity.common.line_type_name);
         self.ensure_mline_style_is_present_for_entity(&entity);
         self.ensure_dimension_style_is_present_for_entity(&entity);
         self.ensure_text_style_is_present_for_entity(&entity);
@@ -762,11 +836,20 @@ impl Drawing {
     pub(crate) fn add_layer_no_handle_set(&mut self, mut layer: Layer) -> &Layer {
         layer.line_type_name = self.canonicalize_line_type_id(layer.line_type_name);
         self.ensure_line_type_is_present(&layer.line_type_name);
+        if !self.__layer_name_index_dirty {
+            self.__layer_name_index
+                .entry(layer.name.clone())
+                .or_insert(layer.handle);
+        }
         self.__layers.push(layer);
         self.__layers.last().unwrap()
     }
     pub(crate) fn add_line_type_no_handle_set(&mut self, line_type: LineType) -> &LineType {
-        // TODO: ensure invariants
+        if !self.__line_type_name_index_dirty {
+            self.__line_type_name_index
+                .entry(line_type.name.clone())
+                .or_insert(line_type.handle);
+        }
         self.__line_types.push(line_type);
         self.__line_types.last().unwrap()
     }
@@ -845,12 +928,6 @@ impl Drawing {
             });
         }
     }
-    fn ensure_layer_is_present_for_block(&mut self, block: &Block) {
-        self.canonicalize_layer_id(block.layer.clone());
-        for ent in &block.entities {
-            self.canonicalize_layer_id(ent.common.layer.clone());
-        }
-    }
     fn ensure_layer_is_present_for_object(&mut self, obj: &Object) {
         match &obj.specific {
             ObjectType::LayerFilter(ref l) => {
@@ -866,8 +943,23 @@ impl Drawing {
             _ => (),
         }
     }
+    fn cached_layer_id(&mut self, name: &str) -> Option<LayerId> {
+        if self.__layer_name_index_dirty {
+            self.__layer_name_index.clear();
+            for layer in &self.__layers {
+                self.__layer_name_index
+                    .entry(layer.name.clone())
+                    .or_insert(layer.handle);
+            }
+            self.__layer_name_index_dirty = false;
+        }
+
+        self.__layer_name_index
+            .get(name)
+            .map(|handle| LayerId::handle(*handle))
+    }
     fn ensure_layer_is_present(&mut self, layer_name: &str) -> LayerId {
-        if let Some(layer_id) = self.layer_id(layer_name) {
+        if let Some(layer_id) = self.cached_layer_id(layer_name) {
             layer_id
         } else {
             let layer = self.add_layer(Layer {
@@ -883,11 +975,6 @@ impl Drawing {
             LayerId::Named(name) => self.ensure_layer_is_present(&name),
             LayerId::Handle(handle) if handle.is_empty() => self.ensure_layer_is_present("0"),
             LayerId::Handle(handle) => LayerId::Handle(handle),
-        }
-    }
-    fn ensure_line_type_is_present_for_block(&mut self, block: &Block) {
-        for ent in &block.entities {
-            self.canonicalize_line_type_id(ent.common.line_type_name.clone());
         }
     }
     fn ensure_block_record_is_present_for_block(&mut self, block: &mut Block) {
@@ -906,10 +993,25 @@ impl Drawing {
             self.ensure_line_type_is_present(&LineTypeId::named(style.style_name.clone()));
         }
     }
+    fn cached_line_type_id(&mut self, name: &str) -> Option<LineTypeId> {
+        if self.__line_type_name_index_dirty {
+            self.__line_type_name_index.clear();
+            for line_type in &self.__line_types {
+                self.__line_type_name_index
+                    .entry(line_type.name.clone())
+                    .or_insert(line_type.handle);
+            }
+            self.__line_type_name_index_dirty = false;
+        }
+
+        self.__line_type_name_index
+            .get(name)
+            .map(|handle| LineTypeId::handle(*handle))
+    }
     fn ensure_line_type_is_present(&mut self, line_type_name: &LineTypeId) -> LineTypeId {
         match line_type_name {
             LineTypeId::ByLayer => {
-                if self.line_type_id("BYLAYER").is_none() {
+                if self.cached_line_type_id("BYLAYER").is_none() {
                     self.add_line_type(LineType {
                         name: String::from("BYLAYER"),
                         ..Default::default()
@@ -918,7 +1020,7 @@ impl Drawing {
                 LineTypeId::ByLayer
             }
             LineTypeId::ByBlock => {
-                if self.line_type_id("BYBLOCK").is_none() {
+                if self.cached_line_type_id("BYBLOCK").is_none() {
                     self.add_line_type(LineType {
                         name: String::from("BYBLOCK"),
                         ..Default::default()
@@ -927,7 +1029,7 @@ impl Drawing {
                 LineTypeId::ByBlock
             }
             LineTypeId::Named(name) => {
-                if let Some(line_type_id) = self.line_type_id(name) {
+                if let Some(line_type_id) = self.cached_line_type_id(name) {
                     line_type_id
                 } else {
                     let line_type = self.add_line_type(LineType {
@@ -1831,6 +1933,37 @@ mod tests {
     }
 
     #[test]
+    fn layer_lookup_cache_is_invalidated_by_mutable_layer_access() {
+        let mut drawing = Drawing::new();
+        drawing.add_layer(Layer {
+            name: String::from("old-layer"),
+            ..Default::default()
+        });
+
+        for layer in drawing.layers_mut() {
+            if layer.name == "old-layer" {
+                layer.name = String::from("renamed-layer");
+            }
+        }
+
+        drawing.add_entity(Entity {
+            common: EntityCommon {
+                layer: LayerId::named("renamed-layer"),
+                ..Default::default()
+            },
+            specific: EntityType::Line(Default::default()),
+        });
+
+        assert_eq!(
+            1,
+            drawing
+                .layers()
+                .filter(|&layer| layer.name == "renamed-layer")
+                .count()
+        );
+    }
+
+    #[test]
     fn layer_is_not_added_with_object_if_already_present() {
         let mut drawing = Drawing::new();
         drawing.add_layer(Layer {
@@ -1998,6 +2131,37 @@ mod tests {
             .line_types()
             .filter(|&lt| lt.name == "some-line-type");
         assert_eq!(1, line_types.count());
+    }
+
+    #[test]
+    fn line_type_lookup_cache_is_invalidated_by_mutable_line_type_access() {
+        let mut drawing = Drawing::new();
+        drawing.add_line_type(LineType {
+            name: String::from("old-line-type"),
+            ..Default::default()
+        });
+
+        for line_type in drawing.line_types_mut() {
+            if line_type.name == "old-line-type" {
+                line_type.name = String::from("renamed-line-type");
+            }
+        }
+
+        drawing.add_entity(Entity {
+            common: EntityCommon {
+                line_type_name: LineTypeId::named("renamed-line-type"),
+                ..Default::default()
+            },
+            specific: EntityType::Line(Default::default()),
+        });
+
+        assert_eq!(
+            1,
+            drawing
+                .line_types()
+                .filter(|&line_type| line_type.name == "renamed-line-type")
+                .count()
+        );
     }
 
     #[test]

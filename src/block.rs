@@ -182,8 +182,9 @@ impl Block {
                                     current.extension_data_groups.push(group);
                                 }
                                 x_data::XDATA_APPLICATIONNAME => {
-                                    let x = XData::read_item(pair.assert_str()?, iter)?;
-                                    current.x_data.push(x);
+                                    if let Some(x) = XData::read_item(pair.assert_str()?, iter)? {
+                                        current.x_data.push(x);
+                                    }
                                 }
                                 _ => (), // unsupported code pair
                             }

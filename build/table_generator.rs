@@ -219,8 +219,9 @@ fn generate_table_reader(fun: &mut String, element: &Element) {
         );
         fun.push_str("                                    },\n");
         fun.push_str("                                    x_data::XDATA_APPLICATIONNAME => {\n");
-        fun.push_str("                                        let x = XData::read_item(pair.assert_str()?, iter)?;\n");
-        fun.push_str("                                        item.x_data.push(x);\n");
+        fun.push_str("                                        if let Some(x) = XData::read_item(pair.assert_str()?, iter)? {\n");
+        fun.push_str("                                            item.x_data.push(x);\n");
+        fun.push_str("                                        }\n");
         fun.push_str("                                    },\n");
         fun.push_str(
             "                                    330 => item.__owner_handle = pair.as_handle()?,\n",

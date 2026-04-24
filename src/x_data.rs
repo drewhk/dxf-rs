@@ -3,6 +3,7 @@ use crate::{CodePair, DxfError, DxfResult, Handle, Point, Vector};
 use crate::code_pair_put_back::CodePairPutBack;
 use crate::enums::AcadVersion;
 use crate::helper_functions::*;
+use std::cell::Cell;
 
 pub(crate) const XDATA_APPLICATIONNAME: i32 = 1001;
 const XDATA_STRING: i32 = 1000;
@@ -19,6 +20,23 @@ const XDATA_DISTANCE: i32 = 1041;
 const XDATA_SCALEFACTOR: i32 = 1042;
 const XDATA_INTEGER: i32 = 1070;
 const XDATA_LONG: i32 = 1071;
+
+thread_local! {
+    static PARSE_XDATA: Cell<bool> = const { Cell::new(true) };
+}
+
+pub(crate) fn with_xdata_parsing_enabled<T>(enabled: bool, f: impl FnOnce() -> T) -> T {
+    PARSE_XDATA.with(|parse_xdata| {
+        let previous = parse_xdata.replace(enabled);
+        let result = f();
+        parse_xdata.set(previous);
+        result
+    })
+}
+
+fn parse_xdata_enabled() -> bool {
+    PARSE_XDATA.with(Cell::get)
+}
 
 /// Represents an application name and a collection of extended data.
 #[derive(Clone, Debug)]
@@ -52,29 +70,57 @@ impl XData {
     pub(crate) fn read_item(
         application_name: &str,
         iter: &mut CodePairPutBack,
-    ) -> DxfResult<XData> {
+    ) -> DxfResult<Option<XData>> {
         let mut xdata = XData {
             application_name: application_name.to_string(),
             items: vec![],
         };
+        let skip_items = !parse_xdata_enabled();
         loop {
             let pair = match iter.next() {
                 Some(Ok(pair @ CodePair { code: 0, .. })) => {
                     iter.put_back(Ok(pair));
-                    return Ok(xdata);
+                    return Ok((!skip_items).then_some(xdata));
                 }
                 Some(Ok(pair)) => pair,
                 Some(Err(e)) => return Err(e),
-                None => return Ok(xdata),
+                None => return Ok((!skip_items).then_some(xdata)),
             };
             if pair.code == XDATA_APPLICATIONNAME || pair.code < XDATA_STRING {
                 // new xdata or non xdata
                 iter.put_back(Ok(pair));
                 break;
             }
-            xdata.items.push(XDataItem::read_item(pair, iter)?);
+            if skip_items {
+                if pair.code == XDATA_CONTROLGROUP {
+                    // swallow nested control groups until balance returns to zero
+                    let mut depth = if pair.assert_str()? == "{" { 1 } else { 0 };
+                    while depth > 0 {
+                        let pair = match iter.next() {
+                            Some(Ok(pair)) => pair,
+                            Some(Err(e)) => return Err(e),
+                            None => return Err(DxfError::UnexpectedEndOfInput),
+                        };
+                        if pair.code < XDATA_STRING {
+                            return Err(DxfError::UnexpectedCodePair(
+                                pair,
+                                String::from("expected XDATA item"),
+                            ));
+                        }
+                        if pair.code == XDATA_CONTROLGROUP {
+                            match pair.assert_str()? {
+                                "{" => depth += 1,
+                                "}" => depth -= 1,
+                                _ => (),
+                            }
+                        }
+                    }
+                }
+            } else {
+                xdata.items.push(XDataItem::read_item(pair, iter)?);
+            }
         }
-        Ok(xdata)
+        Ok((!skip_items).then_some(xdata))
     }
     pub(crate) fn add_code_pairs(&self, pairs: &mut Vec<CodePair>, version: AcadVersion) {
         // not supported on < R2000
@@ -249,7 +295,7 @@ mod tests {
     use crate::helper_functions::tests::*;
     use crate::objects::*;
     use crate::x_data::{XData, XDataItem};
-    use crate::{Drawing, Point, Vector};
+    use crate::{Drawing, LoadOptions, Point, Vector};
 
     fn read_x_data_items(values: Vec<CodePair>) -> Vec<XDataItem> {
         let mut pairs = vec![
@@ -288,6 +334,44 @@ mod tests {
             specific: ObjectType::AcadProxyObject(AcadProxyObject::default()),
         });
         drawing.code_pairs().unwrap()
+    }
+
+    #[test]
+    fn load_with_options_can_skip_x_data() {
+        let input = r"
+  0
+SECTION
+  2
+OBJECTS
+  0
+ACAD_PROXY_OBJECT
+1001
+TEST_APPLICATION_NAME
+1040
+1.5
+1002
+{
+1070
+7
+1002
+}
+  0
+ENDSEC
+  0
+EOF
+"
+        .trim();
+        let mut bytes = input.as_bytes();
+        let drawing = Drawing::load_with_options(
+            &mut bytes,
+            LoadOptions {
+                parse_x_data: false,
+            },
+        )
+        .unwrap();
+        let objects = drawing.objects().collect::<Vec<_>>();
+        assert_eq!(1, objects.len());
+        assert!(objects[0].common.x_data.is_empty());
     }
 
     #[test]
