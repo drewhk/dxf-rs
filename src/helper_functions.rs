@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 use std::io;
-use std::io::Read;
+use std::io::{BufRead, Read};
 use std::time::Duration as StdDuration;
 
 use byteorder::{ByteOrder, LittleEndian};
@@ -234,7 +234,7 @@ pub(crate) fn bool_from_clipping(c: XrefClippingBoundaryVisibility) -> bool {
     c != XrefClippingBoundaryVisibility::NotDisplayedNotPlotted
 }
 
-pub(crate) fn parse_f64(s: String, offset: usize) -> DxfResult<f64> {
+pub(crate) fn parse_f64(s: &str, offset: usize) -> DxfResult<f64> {
     match s.trim().parse::<f64>() {
         Ok(d) => Ok(d),
         Err(e) => Err(DxfError::ParseFloatError(e, offset)),
@@ -244,10 +244,10 @@ pub(crate) fn parse_f64(s: String, offset: usize) -> DxfResult<f64> {
 #[test]
 #[allow(clippy::float_cmp)]
 fn parse_f64_test() {
-    assert_eq!(2.5, parse_f64("  2.5 ".to_string(), 0).unwrap());
+    assert_eq!(2.5, parse_f64("  2.5 ", 0).unwrap());
 }
 
-pub(crate) fn parse_i32(s: String, offset: usize) -> DxfResult<i32> {
+pub(crate) fn parse_i32(s: &str, offset: usize) -> DxfResult<i32> {
     match s.trim().parse::<i32>() {
         Ok(i) => Ok(i),
         Err(e) => Err(DxfError::ParseIntError(e, offset)),
@@ -256,10 +256,10 @@ pub(crate) fn parse_i32(s: String, offset: usize) -> DxfResult<i32> {
 
 #[test]
 fn parse_i32_test() {
-    assert_eq!(2, parse_i32("  2 ".to_string(), 0).unwrap());
+    assert_eq!(2, parse_i32("  2 ", 0).unwrap());
 }
 
-pub(crate) fn parse_i64(s: String, offset: usize) -> DxfResult<i64> {
+pub(crate) fn parse_i64(s: &str, offset: usize) -> DxfResult<i64> {
     match s.trim().parse::<i64>() {
         Ok(l) => Ok(l),
         Err(e) => Err(DxfError::ParseIntError(e, offset)),
@@ -268,10 +268,10 @@ pub(crate) fn parse_i64(s: String, offset: usize) -> DxfResult<i64> {
 
 #[test]
 fn parse_i64_test() {
-    assert_eq!(2, parse_i64("  2 ".to_string(), 0).unwrap());
+    assert_eq!(2, parse_i64("  2 ", 0).unwrap());
 }
 
-pub(crate) fn parse_i16(s: String, offset: usize) -> DxfResult<i16> {
+pub(crate) fn parse_i16(s: &str, offset: usize) -> DxfResult<i16> {
     match s.trim().parse::<f64>() {
         Ok(s) => Ok(s as i16),
         Err(e) => Err(DxfError::ParseFloatError(e, offset)),
@@ -280,10 +280,10 @@ pub(crate) fn parse_i16(s: String, offset: usize) -> DxfResult<i16> {
 
 #[test]
 fn parse_i16_test() {
-    assert_eq!(2, parse_i16("  2 ".to_string(), 0).unwrap());
+    assert_eq!(2, parse_i16("  2 ", 0).unwrap());
 
     // some files write shorts as a double
-    assert_eq!(2, parse_i16(" 2.0 ".to_string(), 0).unwrap());
+    assert_eq!(2, parse_i16(" 2.0 ", 0).unwrap());
 }
 
 pub(crate) fn read_color_value(layer: &mut Layer, color: i16) -> Color {
@@ -299,14 +299,54 @@ pub(crate) fn read_line<T>(
 where
     T: Read + ?Sized,
 {
-    let mut bytes = vec![];
+    let mut bytes = Vec::new();
+    read_line_bytes_slow_into(reader, allow_bom, &mut bytes)?;
+    decode_line(&bytes, encoding)
+}
+
+pub(crate) fn read_line_bytes_into<T>(
+    reader: &mut T,
+    allow_bom: bool,
+    bytes: &mut Vec<u8>,
+) -> DxfResult<()>
+where
+    T: BufRead + ?Sized,
+{
+    bytes.clear();
+    reader.read_until(b'\n', bytes)?;
+
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    if allow_bom && bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        bytes.drain(..3);
+    }
+
+    Ok(())
+}
+
+fn read_line_bytes_slow_into<T>(
+    reader: &mut T,
+    allow_bom: bool,
+    bytes: &mut Vec<u8>,
+) -> DxfResult<()>
+where
+    T: Read + ?Sized,
+{
+    bytes.clear();
     let mut skipping_bom = false;
-    let reader_bytes = reader.bytes();
-    for (i, b) in reader_bytes.enumerate() {
-        let b = match b {
-            Ok(b) => b,
+    let mut buf = [0];
+    let mut i = 0;
+    loop {
+        let size = match reader.read(&mut buf) {
+            Ok(v) => v,
             Err(e) => return Err(DxfError::IoError(e)),
         };
+        if size == 0 {
+            break;
+        }
+
+        let b = buf[0];
         match (i, b) {
             (0, 0xEF) if allow_bom => {
                 skipping_bom = true;
@@ -318,17 +358,19 @@ where
                 }
                 bytes.push(b);
             }
-        }
+        };
+        i += 1;
     }
 
-    let mut result = match encoding.decode(&bytes) {
+    Ok(())
+}
+
+pub(crate) fn decode_line(bytes: &[u8], encoding: &'static Encoding) -> DxfResult<String> {
+    let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
+    let result = match encoding.decode(bytes) {
         (result, _, false) => String::from(&*result),
         (_, _, true) => return Err(DxfError::MalformedString),
     };
-
-    if result.ends_with('\r') {
-        result.pop();
-    }
 
     Ok(result)
 }
@@ -509,7 +551,7 @@ pub(crate) fn parse_hex_string(data: &str, bytes: &mut Vec<u8>, offset: usize) -
         Ok(value)
     }
 
-    let mut complete_byte = data.len() % 2 != 0; // handles strings with an odd number of bytes
+    let mut complete_byte = !data.len().is_multiple_of(2); // handles strings with an odd number of bytes
     let mut current_byte = 0u8;
     for c in data.chars() {
         let value = char_to_value(c, offset)?;
