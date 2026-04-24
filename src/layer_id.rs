@@ -1,9 +1,7 @@
+use crate::{Drawing, Handle};
 use std::fmt::{self, Display, Formatter};
 
-use crate::{Drawing, Handle};
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
 pub enum LayerId {
     #[default]
     Zero,

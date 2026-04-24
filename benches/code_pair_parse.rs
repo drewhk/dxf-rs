@@ -6,7 +6,11 @@ use std::time::Duration;
 use criterion::{
     criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion, SamplingMode, Throughput,
 };
-use dxf::parse_code_pairs_from_bytes_with_encoding;
+use dxf::{
+    parse_code_pairs_from_bytes_parallel_after_header_with_encoding,
+    parse_code_pairs_from_bytes_parallel_after_header_with_min_len,
+    parse_code_pairs_from_bytes_with_encoding,
+};
 use glob::glob;
 
 struct BenchmarkInput {
@@ -115,8 +119,45 @@ fn configure_criterion() -> Criterion {
 }
 
 fn bench_code_pair_parse(c: &mut Criterion) {
+    bench_code_pair_parse_group(
+        c,
+        "code_pair_parse_from_memory",
+        parse_code_pairs_from_bytes_with_encoding,
+    );
+    bench_code_pair_parse_group(
+        c,
+        "code_pair_parse_parallel_after_header_from_memory",
+        parse_code_pairs_from_bytes_parallel_after_header_with_encoding,
+    );
+    bench_code_pair_parse_group(
+        c,
+        "code_pair_parse_parallel_after_header_min_len_256_from_memory",
+        parse_code_pairs_parallel_min_len_256,
+    );
+    bench_code_pair_parse_group(
+        c,
+        "code_pair_parse_parallel_after_header_min_len_1024_from_memory",
+        parse_code_pairs_parallel_min_len_1024,
+    );
+    bench_code_pair_parse_group(
+        c,
+        "code_pair_parse_parallel_after_header_min_len_4096_from_memory",
+        parse_code_pairs_parallel_min_len_4096,
+    );
+    bench_code_pair_parse_group(
+        c,
+        "code_pair_parse_parallel_after_header_min_len_16384_from_memory",
+        parse_code_pairs_parallel_min_len_16384,
+    );
+}
+
+fn bench_code_pair_parse_group(
+    c: &mut Criterion,
+    group_name: &str,
+    parse_fn: fn(Vec<u8>, &'static encoding_rs::Encoding) -> dxf::DxfResult<dxf::CodePairSummary>,
+) {
     let inputs = benchmark_inputs();
-    let mut group = c.benchmark_group("code_pair_parse_from_memory");
+    let mut group = c.benchmark_group(group_name);
     group.sampling_mode(SamplingMode::Flat);
 
     for input in &inputs {
@@ -133,11 +174,8 @@ fn bench_code_pair_parse(c: &mut Criterion) {
                 b.iter_batched(
                     || bytes.clone(),
                     |bytes| {
-                        let summary = parse_code_pairs_from_bytes_with_encoding(
-                            bytes,
-                            encoding_rs::WINDOWS_1252,
-                        )
-                        .expect("failed to parse code pairs for benchmark DXF");
+                        let summary = parse_fn(bytes, encoding_rs::WINDOWS_1252)
+                            .expect("failed to parse code pairs for benchmark DXF");
                         criterion::black_box(summary);
                     },
                     BatchSize::SmallInput,
@@ -147,6 +185,34 @@ fn bench_code_pair_parse(c: &mut Criterion) {
     }
 
     group.finish();
+}
+
+fn parse_code_pairs_parallel_min_len_256(
+    bytes: Vec<u8>,
+    encoding: &'static encoding_rs::Encoding,
+) -> dxf::DxfResult<dxf::CodePairSummary> {
+    parse_code_pairs_from_bytes_parallel_after_header_with_min_len(bytes, encoding, 256)
+}
+
+fn parse_code_pairs_parallel_min_len_1024(
+    bytes: Vec<u8>,
+    encoding: &'static encoding_rs::Encoding,
+) -> dxf::DxfResult<dxf::CodePairSummary> {
+    parse_code_pairs_from_bytes_parallel_after_header_with_min_len(bytes, encoding, 1024)
+}
+
+fn parse_code_pairs_parallel_min_len_4096(
+    bytes: Vec<u8>,
+    encoding: &'static encoding_rs::Encoding,
+) -> dxf::DxfResult<dxf::CodePairSummary> {
+    parse_code_pairs_from_bytes_parallel_after_header_with_min_len(bytes, encoding, 4096)
+}
+
+fn parse_code_pairs_parallel_min_len_16384(
+    bytes: Vec<u8>,
+    encoding: &'static encoding_rs::Encoding,
+) -> dxf::DxfResult<dxf::CodePairSummary> {
+    parse_code_pairs_from_bytes_parallel_after_header_with_min_len(bytes, encoding, 16384)
 }
 
 criterion_group! {

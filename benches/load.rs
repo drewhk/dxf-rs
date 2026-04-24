@@ -135,7 +135,10 @@ fn bench_load_from_memory_group(c: &mut Criterion, group_name: &str, parse_x_dat
                     |bytes| {
                         let drawing = Drawing::load_from_bytes_with_options(
                             bytes,
-                            LoadOptions { parse_x_data },
+                            LoadOptions {
+                                parse_x_data,
+                                parallelize_code_pair_parsing: true,
+                            },
                         )
                         .expect("failed to load benchmark DXF");
                         criterion::black_box(drawing);

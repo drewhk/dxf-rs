@@ -40,17 +40,20 @@ pub(crate) const AUTO_REPLACE_HANDLE: Handle = Handle(0xFFFF_FFFF_FFFF_FFFF);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoadOptions {
     pub parse_x_data: bool,
+    pub parallelize_code_pair_parsing: bool,
 }
 
 impl Default for LoadOptions {
     fn default() -> Self {
-        Self { parse_x_data: true }
+        Self {
+            parse_x_data: true,
+            parallelize_code_pair_parsing: true,
+        }
     }
 }
 
 /// Represents a DXF drawing.
 #[derive(Debug, Clone)]
-#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
 pub struct Drawing {
     /// The drawing's header.  Contains various drawing-specific values and settings.
     pub header: Header,
@@ -66,15 +69,11 @@ pub struct Drawing {
     __dim_styles: Vec<DimStyle>,
     /// Internal collection of layers.
     __layers: Vec<Layer>,
-    #[cfg_attr(feature = "serialize", serde(skip))]
     __layer_name_index: HashMap<String, Handle>,
-    #[cfg_attr(feature = "serialize", serde(skip))]
     __layer_name_index_dirty: bool,
     /// Internal collection of line types.
     __line_types: Vec<LineType>,
-    #[cfg_attr(feature = "serialize", serde(skip))]
     __line_type_name_index: HashMap<String, Handle>,
-    #[cfg_attr(feature = "serialize", serde(skip))]
     __line_type_name_index_dirty: bool,
     /// Internal collection of visual styles.
     __styles: Vec<Style>,
@@ -94,7 +93,6 @@ pub struct Drawing {
     __objects: Vec<Object>,
 
     /// The thumbnail image preview of the drawing.
-    #[cfg_attr(feature = "serialize", serde(skip))]
     pub thumbnail: Option<DynamicImage>,
 }
 
@@ -163,7 +161,12 @@ impl Drawing {
                 reader.load()
             }
             _ => {
-                let iter = new_code_pair_iter_from_reader(reader, encoding, first_line)?;
+                let iter = new_code_pair_iter_from_reader(
+                    reader,
+                    encoding,
+                    first_line,
+                    options.parallelize_code_pair_parsing,
+                )?;
                 Drawing::load_from_iter(iter)
             }
         })
@@ -173,8 +176,15 @@ impl Drawing {
         Drawing::load_from_bytes_with_options(bytes, LoadOptions::default())
     }
     /// Loads a `Drawing` from an owned byte buffer using the default text encoding and options.
-    pub fn load_from_bytes_with_options(bytes: Vec<u8>, options: LoadOptions) -> DxfResult<Drawing> {
-        Drawing::load_from_bytes_with_encoding_and_options(bytes, encoding_rs::WINDOWS_1252, options)
+    pub fn load_from_bytes_with_options(
+        bytes: Vec<u8>,
+        options: LoadOptions,
+    ) -> DxfResult<Drawing> {
+        Drawing::load_from_bytes_with_encoding_and_options(
+            bytes,
+            encoding_rs::WINDOWS_1252,
+            options,
+        )
     }
     /// Loads a `Drawing` from an owned byte buffer using the specified text encoding.
     pub fn load_from_bytes_with_encoding(
@@ -192,18 +202,28 @@ impl Drawing {
         let mut cursor = Cursor::new(bytes.as_slice());
         let first_line = read_line(&mut cursor, true, encoding)?;
         let start_pos = cursor.position() as usize;
-        crate::x_data::with_xdata_parsing_enabled(options.parse_x_data, move || match &*first_line {
-            "AutoCAD DXB 1.0" => {
-                let mut cursor = Cursor::new(bytes);
-                cursor.set_position(start_pos as u64);
-                let mut reader = DxbReader::new(&mut cursor);
-                reader.load()
-            }
-            _ => {
-                let iter = TextCodePairIter::new(bytes, start_pos, encoding, first_line, 1);
-                Drawing::load_from_iter(iter)
-            }
-        })
+        crate::x_data::with_xdata_parsing_enabled(
+            options.parse_x_data,
+            move || match &*first_line {
+                "AutoCAD DXB 1.0" => {
+                    let mut cursor = Cursor::new(bytes);
+                    cursor.set_position(start_pos as u64);
+                    let mut reader = DxbReader::new(&mut cursor);
+                    reader.load()
+                }
+                _ => {
+                    let iter = TextCodePairIter::new(
+                        bytes,
+                        start_pos,
+                        encoding,
+                        first_line,
+                        1,
+                        options.parallelize_code_pair_parsing,
+                    );
+                    Drawing::load_from_iter(iter)
+                }
+            },
+        )
     }
     /// Loads a `Drawing` from the specified text DXF iterator.
     pub(crate) fn load_from_iter(iter: TextCodePairIter) -> DxfResult<Drawing> {

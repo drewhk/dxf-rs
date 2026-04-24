@@ -40,7 +40,6 @@ fn parse_xdata_enabled() -> bool {
 
 /// Represents an application name and a collection of extended data.
 #[derive(Clone, Debug)]
-#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
 pub struct XData {
     pub application_name: String,
     pub items: Vec<XDataItem>,
@@ -48,7 +47,6 @@ pub struct XData {
 
 /// Represents a piece of extended data.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
 pub enum XDataItem {
     Str(String),
     ControlGroup(Vec<XDataItem>),
@@ -366,6 +364,7 @@ EOF
             &mut bytes,
             LoadOptions {
                 parse_x_data: false,
+                parallelize_code_pair_parsing: true,
             },
         )
         .unwrap();

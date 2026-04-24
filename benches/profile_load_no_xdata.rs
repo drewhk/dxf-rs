@@ -7,12 +7,17 @@ use std::time::Instant;
 use dxf::{Drawing, LoadOptions};
 
 fn main() {
-    let path = env::args_os()
-        .nth(1)
+    let args = env::args_os()
+        .skip(1)
+        .filter(|arg| arg != "--bench")
+        .collect::<Vec<_>>();
+    let path = args
+        .first()
         .map(PathBuf::from)
         .expect("usage: cargo bench --bench profile_load_no_xdata -- <file.dxf> [iterations]");
-    let iterations = env::args()
-        .nth(2)
+    let iterations = args
+        .get(1)
+        .and_then(|value| value.to_str())
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(5);
 
@@ -32,6 +37,7 @@ fn main() {
             bytes.clone(),
             LoadOptions {
                 parse_x_data: false,
+                parallelize_code_pair_parsing: true,
             },
         )
         .expect("failed to load DXF");

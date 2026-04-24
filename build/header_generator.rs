@@ -58,9 +58,6 @@ fn generate_struct(fun: &mut String, element: &Element) {
     let mut seen_fields = HashSet::new();
     fun.push_str("/// Contains common properties for the DXF file.\n");
     fun.push_str("#[derive(Debug, Clone)]\n");
-    fun.push_str(
-        "#[cfg_attr(feature = \"serialize\", derive(serde::Serialize, serde::Deserialize))]\n",
-    );
     fun.push_str("pub struct Header {\n");
     for v in &element.children {
         let field_name = field(v);
