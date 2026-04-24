@@ -104,7 +104,7 @@ impl Object {
                         return Ok(None);
                     }
 
-                    match ObjectType::from_type_string(&type_string) {
+                    match ObjectType::from_type_string(type_string) {
                         Some(e) => {
                             let mut obj = Object::new(e);
                             if !obj.apply_custom_reader(iter)? {

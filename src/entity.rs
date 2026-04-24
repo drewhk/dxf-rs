@@ -613,7 +613,7 @@ impl Entity {
                             }
                         }
                         _ => {
-                            match EntityType::from_type_string(&type_string) {
+                            match EntityType::from_type_string(type_string) {
                                 Some(e) => {
                                     let mut entity = Entity::new(e);
                                     if !entity.apply_custom_reader(iter)? {

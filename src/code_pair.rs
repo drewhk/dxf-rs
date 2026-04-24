@@ -75,14 +75,16 @@ impl CodePair {
     }
     pub fn assert_string(&self) -> DxfResult<String> {
         match self.value {
-            CodePairValue::StaticStr(s) => Ok(s.to_string()),
+            CodePairValue::TypeString(ref s) => Ok(s.as_str().to_string()),
+            CodePairValue::SubclassMarker(ref s) => Ok(s.as_str().to_string()),
             CodePairValue::Str(ref s) => Ok(s.clone()),
             _ => Err(DxfError::WrongValueType(self.offset)),
         }
     }
     pub fn assert_str(&self) -> DxfResult<&str> {
         match self.value {
-            CodePairValue::StaticStr(s) => Ok(s),
+            CodePairValue::TypeString(ref s) => Ok(s.as_str()),
+            CodePairValue::SubclassMarker(ref s) => Ok(s.as_str()),
             CodePairValue::Str(ref s) => Ok(s.as_str()),
             _ => Err(DxfError::WrongValueType(self.offset)),
         }

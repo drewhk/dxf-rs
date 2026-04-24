@@ -996,10 +996,7 @@ impl Drawing {
 
                             match iter.next() {
                                 Some(Ok(pair))
-                                    if pair.code == 0 && pair.assert_str()? == "ENDSEC" =>
-                                {
-                                    ()
-                                }
+                                    if pair.code == 0 && pair.assert_str()? == "ENDSEC" => {}
                                 Some(Ok(pair)) => {
                                     return Err(DxfError::UnexpectedCodePair(
                                         pair,

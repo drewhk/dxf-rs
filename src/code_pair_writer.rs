@@ -51,8 +51,17 @@ impl<'a, T: Write + ?Sized> CodePairWriter<'a, T> {
         self.writer
             .write_fmt(format_args!("{: >3}\r\n", pair.code))?;
         match pair.value {
-            CodePairValue::StaticStr(s) => {
-                let s = escape_control_characters(s);
+            CodePairValue::TypeString(ref s) => {
+                let s = escape_control_characters(s.as_str());
+                let s = if self.text_as_ascii {
+                    escape_unicode_to_ascii(&s)
+                } else {
+                    s
+                };
+                self.writer.write_fmt(format_args!("{s}\r\n"))?;
+            }
+            CodePairValue::SubclassMarker(ref s) => {
+                let s = escape_control_characters(s.as_str());
                 let s = if self.text_as_ascii {
                     escape_unicode_to_ascii(&s)
                 } else {
@@ -97,8 +106,15 @@ impl<'a, T: Write + ?Sized> CodePairWriter<'a, T> {
             CodePairValue::Long(l) => self.writer.write_i64::<LittleEndian>(l)?,
             CodePairValue::Short(s) => self.writer.write_i16::<LittleEndian>(s)?,
             CodePairValue::Double(d) => self.writer.write_f64::<LittleEndian>(d)?,
-            CodePairValue::StaticStr(s) => {
-                for &b in escape_control_characters(s).as_bytes() {
+            CodePairValue::TypeString(ref s) => {
+                for &b in escape_control_characters(s.as_str()).as_bytes() {
+                    self.writer.write_u8(b)?;
+                }
+
+                self.writer.write_u8(0)?;
+            }
+            CodePairValue::SubclassMarker(ref s) => {
+                for &b in escape_control_characters(s.as_str()).as_bytes() {
                     self.writer.write_u8(b)?;
                 }
 

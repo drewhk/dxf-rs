@@ -1,4 +1,7 @@
-use crate::{CodePair, CodePairValue, DxfError, DxfResult, ExpectedType};
+use crate::{
+    CodePair, CodePairSubclassMarker, CodePairTypeString, CodePairValue, DxfError, DxfResult,
+    ExpectedType,
+};
 
 use crate::code_pair_value::un_escape_ascii_to_unicode;
 use crate::helper_functions::*;
@@ -148,15 +151,15 @@ impl<T: BufRead> TextCodePairIter<T> {
                 self.offset
             ))),
             ExpectedType::Str => {
-                if let Ok(raw_value) = value_str() {
-                    if let Some(value) = tokenized_string_code_pair_value(code, raw_value) {
-                        return Some(Ok(CodePair::new(code, value, code_offset)));
-                    }
-                }
                 let raw_value_bytes = self
                     .line_buffer
                     .strip_suffix(b"\r")
                     .unwrap_or(&self.line_buffer);
+                if let Ok(raw_value) = str::from_utf8(raw_value_bytes) {
+                    if let Some(value) = tokenized_string_code_pair_value(code, raw_value) {
+                        return Some(Ok(CodePair::new(code, value, code_offset)));
+                    }
+                }
                 if raw_value_bytes.is_ascii()
                     && !raw_value_bytes.contains(&b'^')
                     && !raw_value_bytes.contains(&b'\\')
@@ -372,100 +375,107 @@ where
 }
 
 fn tokenized_string_code_pair_value(code: i32, value: &str) -> Option<CodePairValue> {
-    tokenize_string_code_pair_value(code, value).map(CodePairValue::StaticStr)
+    match code {
+        0 => Some(CodePairValue::TypeString(tokenize_type_string(value))),
+        100 => Some(CodePairValue::SubclassMarker(tokenize_subclass_marker(
+            value,
+        ))),
+        _ => None,
+    }
 }
 
 fn value_string_len(value: &CodePairValue) -> usize {
     match value {
-        CodePairValue::StaticStr(s) => s.len() + 1,
+        CodePairValue::TypeString(s) => s.as_str().len() + 1,
+        CodePairValue::SubclassMarker(s) => s.as_str().len() + 1,
         CodePairValue::Str(s) => s.len() + 1,
         _ => unreachable!("expected string value"),
     }
 }
 
-fn tokenize_string_code_pair_value(code: i32, value: &str) -> Option<&'static str> {
-    match code {
-        0 => match value {
-            "EOF" => Some("EOF"),
-            "SECTION" => Some("SECTION"),
-            "ENDSEC" => Some("ENDSEC"),
-            "TABLE" => Some("TABLE"),
-            "ENDTAB" => Some("ENDTAB"),
-            "BLOCK" => Some("BLOCK"),
-            "ENDBLK" => Some("ENDBLK"),
-            "LINE" => Some("LINE"),
-            "POINT" => Some("POINT"),
-            "LWPOLYLINE" => Some("LWPOLYLINE"),
-            "TEXT" => Some("TEXT"),
-            "MTEXT" => Some("MTEXT"),
-            "INSERT" => Some("INSERT"),
-            "VERTEX" => Some("VERTEX"),
-            "SEQEND" => Some("SEQEND"),
-            "ARC" => Some("ARC"),
-            "CIRCLE" => Some("CIRCLE"),
-            "ATTRIB" => Some("ATTRIB"),
-            "ATTDEF" => Some("ATTDEF"),
-            "POLYLINE" => Some("POLYLINE"),
-            "DICTIONARY" => Some("DICTIONARY"),
-            "BLOCK_RECORD" => Some("BLOCK_RECORD"),
-            "IMAGE" => Some("IMAGE"),
-            "IMAGEDEF" => Some("IMAGEDEF"),
-            "XRECORD" => Some("XRECORD"),
-            "LAYER" => Some("LAYER"),
-            "LTYPE" => Some("LTYPE"),
-            "STYLE" => Some("STYLE"),
-            "VIEW" => Some("VIEW"),
-            "VPORT" => Some("VPORT"),
-            "APPID" => Some("APPID"),
-            "DIMSTYLE" => Some("DIMSTYLE"),
-            "UCS" => Some("UCS"),
-            "MLINESTYLE" => Some("MLINESTYLE"),
-            "LAYOUT" => Some("LAYOUT"),
-            "MATERIAL" => Some("MATERIAL"),
-            "SUNSTUDY" => Some("SUNSTUDY"),
-            "SORTENTSTABLE" => Some("SORTENTSTABLE"),
-            _ => None,
-        },
-        100 => match value {
-            "AcDbEntity" => Some("AcDbEntity"),
-            "AcDbLine" => Some("AcDbLine"),
-            "AcDbPolyline" => Some("AcDbPolyline"),
-            "AcDbPoint" => Some("AcDbPoint"),
-            "AcDbText" => Some("AcDbText"),
-            "AcDbMText" => Some("AcDbMText"),
-            "AcDbProxyObject" => Some("AcDbProxyObject"),
-            "AcDbDictionary" => Some("AcDbDictionary"),
-            "AcDbBlockReference" => Some("AcDbBlockReference"),
-            "AcDbCircle" => Some("AcDbCircle"),
-            "AcDbArc" => Some("AcDbArc"),
-            "AcDbSymbolTable" => Some("AcDbSymbolTable"),
-            "AcDbSymbolTableRecord" => Some("AcDbSymbolTableRecord"),
-            "AcDbLayerTableRecord" => Some("AcDbLayerTableRecord"),
-            "AcDbBlockBegin" => Some("AcDbBlockBegin"),
-            "AcDbBlockEnd" => Some("AcDbBlockEnd"),
-            "AcDbVertex" => Some("AcDbVertex"),
-            "AcDb2dVertex" => Some("AcDb2dVertex"),
-            "AcDb2dPolyline" => Some("AcDb2dPolyline"),
-            "AcDb3dPolyline" => Some("AcDb3dPolyline"),
-            "AcDb3dPolylineVertex" => Some("AcDb3dPolylineVertex"),
-            "AcDbAlignedDimension" => Some("AcDbAlignedDimension"),
-            "AcDbRotatedDimension" => Some("AcDbRotatedDimension"),
-            "AcDbRadialDimension" => Some("AcDbRadialDimension"),
-            "AcDbDiametricDimension" => Some("AcDbDiametricDimension"),
-            "AcDb3PointAngularDimension" => Some("AcDb3PointAngularDimension"),
-            "AcDbOrdinateDimension" => Some("AcDbOrdinateDimension"),
-            "AcDbLayout" => Some("AcDbLayout"),
-            "AcDbXrecord" => Some("AcDbXrecord"),
-            "AcDbDataTable" => Some("AcDbDataTable"),
-            "AcDbLightList" => Some("AcDbLightList"),
-            "AcDbSectionSettings" => Some("AcDbSectionSettings"),
-            "AcDbSunStudy" => Some("AcDbSunStudy"),
-            "AcDbRasterImageDef" => Some("AcDbRasterImageDef"),
-            "AcDbFilter" => Some("AcDbFilter"),
-            "AcDbLayerFilter" => Some("AcDbLayerFilter"),
-            _ => None,
-        },
-        _ => None,
+fn tokenize_type_string(value: &str) -> CodePairTypeString {
+    match value {
+        "EOF" => CodePairTypeString::Eof,
+        "SECTION" => CodePairTypeString::Section,
+        "ENDSEC" => CodePairTypeString::EndSec,
+        "TABLE" => CodePairTypeString::Table,
+        "ENDTAB" => CodePairTypeString::EndTab,
+        "BLOCK" => CodePairTypeString::Block,
+        "ENDBLK" => CodePairTypeString::EndBlk,
+        "LINE" => CodePairTypeString::Line,
+        "POINT" => CodePairTypeString::Point,
+        "LWPOLYLINE" => CodePairTypeString::LwPolyline,
+        "TEXT" => CodePairTypeString::Text,
+        "MTEXT" => CodePairTypeString::MText,
+        "INSERT" => CodePairTypeString::Insert,
+        "VERTEX" => CodePairTypeString::Vertex,
+        "SEQEND" => CodePairTypeString::SeqEnd,
+        "ARC" => CodePairTypeString::Arc,
+        "CIRCLE" => CodePairTypeString::Circle,
+        "ATTRIB" => CodePairTypeString::Attrib,
+        "ATTDEF" => CodePairTypeString::AttDef,
+        "POLYLINE" => CodePairTypeString::Polyline,
+        "DICTIONARY" => CodePairTypeString::Dictionary,
+        "BLOCK_RECORD" => CodePairTypeString::BlockRecord,
+        "IMAGE" => CodePairTypeString::Image,
+        "IMAGEDEF" => CodePairTypeString::ImageDef,
+        "XRECORD" => CodePairTypeString::XRecord,
+        "LAYER" => CodePairTypeString::Layer,
+        "LTYPE" => CodePairTypeString::LType,
+        "STYLE" => CodePairTypeString::Style,
+        "VIEW" => CodePairTypeString::View,
+        "VPORT" => CodePairTypeString::VPort,
+        "APPID" => CodePairTypeString::AppId,
+        "DIMSTYLE" => CodePairTypeString::DimStyle,
+        "UCS" => CodePairTypeString::Ucs,
+        "MLINESTYLE" => CodePairTypeString::MLineStyle,
+        "LAYOUT" => CodePairTypeString::Layout,
+        "MATERIAL" => CodePairTypeString::Material,
+        "SUNSTUDY" => CodePairTypeString::SunStudy,
+        "SORTENTSTABLE" => CodePairTypeString::SortEntsTable,
+        _ => CodePairTypeString::Other(value.to_owned()),
+    }
+}
+
+fn tokenize_subclass_marker(value: &str) -> CodePairSubclassMarker {
+    match value {
+        "AcDbEntity" => CodePairSubclassMarker::AcDbEntity,
+        "AcDbLine" => CodePairSubclassMarker::AcDbLine,
+        "AcDbPolyline" => CodePairSubclassMarker::AcDbPolyline,
+        "AcDbPoint" => CodePairSubclassMarker::AcDbPoint,
+        "AcDbText" => CodePairSubclassMarker::AcDbText,
+        "AcDbMText" => CodePairSubclassMarker::AcDbMText,
+        "AcDbProxyObject" => CodePairSubclassMarker::AcDbProxyObject,
+        "AcDbDictionary" => CodePairSubclassMarker::AcDbDictionary,
+        "AcDbBlockReference" => CodePairSubclassMarker::AcDbBlockReference,
+        "AcDbCircle" => CodePairSubclassMarker::AcDbCircle,
+        "AcDbArc" => CodePairSubclassMarker::AcDbArc,
+        "AcDbSymbolTable" => CodePairSubclassMarker::AcDbSymbolTable,
+        "AcDbSymbolTableRecord" => CodePairSubclassMarker::AcDbSymbolTableRecord,
+        "AcDbLayerTableRecord" => CodePairSubclassMarker::AcDbLayerTableRecord,
+        "AcDbBlockBegin" => CodePairSubclassMarker::AcDbBlockBegin,
+        "AcDbBlockEnd" => CodePairSubclassMarker::AcDbBlockEnd,
+        "AcDbVertex" => CodePairSubclassMarker::AcDbVertex,
+        "AcDb2dVertex" => CodePairSubclassMarker::AcDb2dVertex,
+        "AcDb2dPolyline" => CodePairSubclassMarker::AcDb2dPolyline,
+        "AcDb3dPolyline" => CodePairSubclassMarker::AcDb3dPolyline,
+        "AcDb3dPolylineVertex" => CodePairSubclassMarker::AcDb3dPolylineVertex,
+        "AcDbAlignedDimension" => CodePairSubclassMarker::AcDbAlignedDimension,
+        "AcDbRotatedDimension" => CodePairSubclassMarker::AcDbRotatedDimension,
+        "AcDbRadialDimension" => CodePairSubclassMarker::AcDbRadialDimension,
+        "AcDbDiametricDimension" => CodePairSubclassMarker::AcDbDiametricDimension,
+        "AcDb3PointAngularDimension" => CodePairSubclassMarker::AcDb3PointAngularDimension,
+        "AcDbOrdinateDimension" => CodePairSubclassMarker::AcDbOrdinateDimension,
+        "AcDbLayout" => CodePairSubclassMarker::AcDbLayout,
+        "AcDbXrecord" => CodePairSubclassMarker::AcDbXrecord,
+        "AcDbDataTable" => CodePairSubclassMarker::AcDbDataTable,
+        "AcDbLightList" => CodePairSubclassMarker::AcDbLightList,
+        "AcDbSectionSettings" => CodePairSubclassMarker::AcDbSectionSettings,
+        "AcDbSunStudy" => CodePairSubclassMarker::AcDbSunStudy,
+        "AcDbRasterImageDef" => CodePairSubclassMarker::AcDbRasterImageDef,
+        "AcDbFilter" => CodePairSubclassMarker::AcDbFilter,
+        "AcDbLayerFilter" => CodePairSubclassMarker::AcDbLayerFilter,
+        _ => CodePairSubclassMarker::Other(value.to_owned()),
     }
 }
 

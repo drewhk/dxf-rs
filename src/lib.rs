@@ -97,7 +97,7 @@ mod code_pair;
 pub use crate::code_pair::CodePair;
 
 mod code_pair_value;
-pub use crate::code_pair_value::CodePairValue;
+pub use crate::code_pair_value::{CodePairSubclassMarker, CodePairTypeString, CodePairValue};
 
 mod data_table_value;
 pub use crate::data_table_value::DataTableValue;
