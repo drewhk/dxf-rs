@@ -410,13 +410,13 @@ impl Entity {
             match iter.next() {
                 // first code pair must be 0/entity-type
                 Some(Ok(pair @ CodePair { code: 0, .. })) => {
-                    let type_string = pair.assert_string()?;
+                    let type_string = pair.assert_str()?;
                     if type_string == "ENDSEC" || type_string == "ENDBLK" {
                         iter.put_back(Ok(pair));
                         return Ok(None);
                     }
 
-                    match &*type_string {
+                    match type_string {
                         "DIMENSION" => {
                             // dimensions require special handling
                             let mut common = EntityCommon::default();
@@ -532,7 +532,7 @@ impl Entity {
                                                         );
                                                     }
                                                     100 => {
-                                                        match &*pair.assert_string()? {
+                                                        match pair.assert_str()? {
                                                             "AcDbAlignedDimension" => {
                                                                 dimension_entity = Some(
                                                                     EntityType::RotatedDimension(
@@ -807,21 +807,20 @@ impl Entity {
         att: &mut Attribute,
         iter: &mut CodePairPutBack,
     ) -> DxfResult<bool> {
-        let xrecord_text = "AcDbXrecord";
-        let mut last_subclass_marker = String::new();
+        let mut in_xrecord_subclass = false;
         let mut is_version_set = false;
         let mut xrec_code_70_count = 0;
         loop {
             let pair = next_pair!(iter);
             match pair.code {
                 100 => {
-                    last_subclass_marker = pair.assert_string()?;
+                    in_xrecord_subclass = pair.assert_str()? == "AcDbXrecord";
                 }
                 1 => {
                     att.value = pair.assert_string()?;
                 }
                 2 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.x_record_tag = pair.assert_string()?;
                     } else {
                         att.attribute_tag = pair.assert_string()?;
@@ -831,21 +830,21 @@ impl Entity {
                     att.text_style_name = pair.assert_string()?;
                 }
                 10 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.alignment_point.x = pair.assert_f64()?;
                     } else {
                         att.location.x = pair.assert_f64()?;
                     }
                 }
                 20 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.alignment_point.y = pair.assert_f64()?;
                     } else {
                         att.location.y = pair.assert_f64()?;
                     }
                 }
                 30 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.alignment_point.z = pair.assert_f64()?;
                     } else {
                         att.location.z = pair.assert_f64()?;
@@ -864,7 +863,7 @@ impl Entity {
                     att.thickness = pair.assert_f64()?;
                 }
                 40 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.annotation_scale = pair.assert_f64()?;
                     } else {
                         att.text_height = pair.assert_f64()?;
@@ -880,7 +879,7 @@ impl Entity {
                     att.oblique_angle = pair.assert_f64()?;
                 }
                 70 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         match xrec_code_70_count {
                             0 => {
                                 att.m_text_flag = enum_from_number!(
@@ -931,7 +930,7 @@ impl Entity {
                     att.normal.z = pair.assert_f64()?;
                 }
                 280 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.keep_duplicate_records = as_bool(pair.assert_i16()?);
                     } else if !is_version_set {
                         att.version =
@@ -955,21 +954,20 @@ impl Entity {
         att: &mut AttributeDefinition,
         iter: &mut CodePairPutBack,
     ) -> DxfResult<bool> {
-        let xrecord_text = "AcDbXrecord";
-        let mut last_subclass_marker = String::new();
+        let mut in_xrecord_subclass = false;
         let mut is_version_set = false;
         let mut xrec_code_70_count = 0;
         loop {
             let pair = next_pair!(iter);
             match pair.code {
                 100 => {
-                    last_subclass_marker = pair.assert_string()?;
+                    in_xrecord_subclass = pair.assert_str()? == "AcDbXrecord";
                 }
                 1 => {
                     att.value = pair.assert_string()?;
                 }
                 2 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.x_record_tag = pair.assert_string()?;
                     } else {
                         att.text_tag = pair.assert_string()?;
@@ -982,21 +980,21 @@ impl Entity {
                     att.text_style_name = pair.assert_string()?;
                 }
                 10 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.alignment_point.x = pair.assert_f64()?;
                     } else {
                         att.location.x = pair.assert_f64()?;
                     }
                 }
                 20 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.alignment_point.y = pair.assert_f64()?;
                     } else {
                         att.location.y = pair.assert_f64()?;
                     }
                 }
                 30 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.alignment_point.z = pair.assert_f64()?;
                     } else {
                         att.location.z = pair.assert_f64()?;
@@ -1015,7 +1013,7 @@ impl Entity {
                     att.thickness = pair.assert_f64()?;
                 }
                 40 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.annotation_scale = pair.assert_f64()?;
                     } else {
                         att.text_height = pair.assert_f64()?;
@@ -1031,7 +1029,7 @@ impl Entity {
                     att.oblique_angle = pair.assert_f64()?;
                 }
                 70 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         match xrec_code_70_count {
                             0 => {
                                 att.m_text_flag = enum_from_number!(
@@ -1082,7 +1080,7 @@ impl Entity {
                     att.normal.z = pair.assert_f64()?;
                 }
                 280 => {
-                    if last_subclass_marker == xrecord_text {
+                    if in_xrecord_subclass {
                         att.keep_duplicate_records = as_bool(pair.assert_i16()?);
                     } else if !is_version_set {
                         att.version =

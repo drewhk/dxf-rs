@@ -11,6 +11,7 @@ pub enum CodePairValue {
     Long(i64),
     Short(i16),
     Double(f64),
+    StaticStr(&'static str),
     Str(String),
     Binary(Vec<u8>),
 }
@@ -93,6 +94,7 @@ impl Clone for CodePairValue {
             CodePairValue::Long(l) => CodePairValue::Long(*l),
             CodePairValue::Short(s) => CodePairValue::Short(*s),
             CodePairValue::Double(d) => CodePairValue::Double(*d),
+            CodePairValue::StaticStr(s) => CodePairValue::StaticStr(s),
             CodePairValue::Str(ref s) => CodePairValue::Str(String::from(s.as_str())),
             CodePairValue::Binary(ref b) => CodePairValue::Binary(b.clone()),
         }
@@ -107,6 +109,7 @@ impl Debug for CodePairValue {
             CodePairValue::Long(l) => write!(f, "{l}"),
             CodePairValue::Short(s) => write!(f, "{s: >6}"),
             CodePairValue::Double(d) => write!(f, "{}", format_f64(*d)),
+            CodePairValue::StaticStr(s) => write!(f, "{s}"),
             CodePairValue::Str(ref s) => write!(f, "{s}"),
             CodePairValue::Binary(ref b) => {
                 let mut line = String::new();
@@ -194,8 +197,12 @@ pub(crate) fn escape_unicode_to_ascii(val: &str) -> String {
     result
 }
 
-pub(crate) fn un_escape_ascii_to_unicode(val: &str) -> String {
-    let mut result = String::from("");
+pub(crate) fn un_escape_ascii_to_unicode(val: &'_ str) -> Cow<'_, str> {
+    if !val.contains("\\U+") {
+        return Cow::Borrowed(val);
+    }
+
+    let mut result = String::new();
     let mut seq = String::from("");
     let mut in_escape_sequence = false;
     let mut sequence_start = 0;
@@ -229,7 +236,7 @@ pub(crate) fn un_escape_ascii_to_unicode(val: &str) -> String {
         }
     }
 
-    result
+    Cow::Owned(result)
 }
 
 /// Formats an `f64` value with up to 12 digits of precision, ensuring at least one trailing digit after the decimal.

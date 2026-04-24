@@ -110,7 +110,7 @@ impl XDataItem {
                         Some(Err(e)) => return Err(e),
                         None => return Err(DxfError::UnexpectedEndOfInput),
                     };
-                    if pair.code == XDATA_CONTROLGROUP && pair.assert_string()? == "}" {
+                    if pair.code == XDATA_CONTROLGROUP && pair.assert_str()? == "}" {
                         // end of group
                         break;
                     }
@@ -122,7 +122,7 @@ impl XDataItem {
             XDATA_LAYER => Ok(XDataItem::LayerName(pair.assert_string()?)),
             XDATA_BINARYDATA => {
                 let mut data = vec![];
-                parse_hex_string(&pair.assert_string()?, &mut data, pair.offset)?;
+                parse_hex_string(pair.assert_str()?, &mut data, pair.offset)?;
                 Ok(XDataItem::BinaryData(data))
             }
             XDATA_HANDLE => Ok(XDataItem::Handle(pair.as_handle()?)),

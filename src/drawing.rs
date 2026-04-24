@@ -10,7 +10,7 @@ use crate::header::*;
 use crate::objects::*;
 use crate::tables::*;
 
-use crate::{CodePair, CodePairValue, DxfError, DxfResult, Handle};
+use crate::{CodePair, DxfError, DxfResult, Handle};
 
 use crate::dxb_reader::DxbReader;
 use crate::dxb_writer::DxbWriter;
@@ -133,11 +133,7 @@ impl Drawing {
         let mut iter = CodePairPutBack::from_code_pair_iter(iter);
         Drawing::read_sections(&mut drawing, &mut iter)?;
         match iter.next() {
-            Some(Ok(CodePair {
-                code: 0,
-                value: CodePairValue::Str(ref s),
-                ..
-            })) if s == "EOF" => Ok(drawing),
+            Some(Ok(pair)) if pair.code == 0 && pair.assert_str()? == "EOF" => Ok(drawing),
             Some(Ok(pair)) => Err(DxfError::UnexpectedCodePair(
                 pair,
                 String::from("expected 0/EOF"),
@@ -974,18 +970,14 @@ impl Drawing {
     fn read_sections(drawing: &mut Drawing, iter: &mut CodePairPutBack) -> DxfResult<()> {
         loop {
             match iter.next() {
-                Some(Ok(pair @ CodePair { code: 0, .. })) => match &*pair.assert_string()? {
+                Some(Ok(pair @ CodePair { code: 0, .. })) => match pair.assert_str()? {
                     "EOF" => {
                         iter.put_back(Ok(pair));
                         break;
                     }
                     "SECTION" => match iter.next() {
-                        Some(Ok(CodePair {
-                            code: 2,
-                            value: CodePairValue::Str(s),
-                            ..
-                        })) => {
-                            match &*s {
+                        Some(Ok(pair)) if pair.code == 2 => {
+                            match pair.assert_str()? {
                                 "HEADER" => drawing.header = Header::read(iter)?,
                                 "CLASSES" => Class::read_classes(drawing, iter)?,
                                 "TABLES" => {
@@ -1003,11 +995,11 @@ impl Drawing {
                             }
 
                             match iter.next() {
-                                Some(Ok(CodePair {
-                                    code: 0,
-                                    value: CodePairValue::Str(ref s),
-                                    ..
-                                })) if s == "ENDSEC" => (),
+                                Some(Ok(pair))
+                                    if pair.code == 0 && pair.assert_str()? == "ENDSEC" =>
+                                {
+                                    ()
+                                }
                                 Some(Ok(pair)) => {
                                     return Err(DxfError::UnexpectedCodePair(
                                         pair,
@@ -1051,7 +1043,7 @@ impl Drawing {
         loop {
             match iter.next() {
                 Some(Ok(pair)) => {
-                    if pair.code == 0 && pair.assert_string()? == "ENDSEC" {
+                    if pair.code == 0 && pair.assert_str()? == "ENDSEC" {
                         iter.put_back(Ok(pair));
                         break;
                     }
@@ -1101,7 +1093,7 @@ impl Drawing {
             match iter.next() {
                 Some(Ok(pair)) => {
                     if pair.code == 0 {
-                        match &*pair.assert_string()? {
+                        match pair.assert_str()? {
                             "ENDSEC" => {
                                 iter.put_back(Ok(pair));
                                 break;
@@ -1130,7 +1122,7 @@ impl Drawing {
             match iter.next() {
                 Some(Ok(pair)) => {
                     if pair.code == 0 {
-                        match &*pair.assert_string()? {
+                        match pair.assert_str()? {
                             "TABLE" | "ENDSEC" | "ENDTAB" => {
                                 iter.put_back(Ok(pair));
                                 break;

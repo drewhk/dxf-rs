@@ -98,7 +98,7 @@ impl Object {
             match iter.next() {
                 // first code pair must be 0/object-type
                 Some(Ok(pair @ CodePair { code: 0, .. })) => {
-                    let type_string = pair.assert_string()?;
+                    let type_string = pair.assert_str()?;
                     if type_string == "ENDSEC" || type_string == "ENDBLK" {
                         iter.put_back(Ok(pair));
                         return Ok(None);
@@ -517,7 +517,7 @@ impl Object {
         loop {
             let pair = next_pair!(iter);
             if is_reading_plot_settings {
-                if pair.code == 100 && pair.assert_string()? == "AcDbLayout" {
+                if pair.code == 100 && pair.assert_str()? == "AcDbLayout" {
                     is_reading_plot_settings = false;
                 } else {
                     common.apply_individual_pair(&pair, iter)?;

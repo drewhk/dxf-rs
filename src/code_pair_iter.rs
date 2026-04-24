@@ -148,16 +148,40 @@ impl<T: BufRead> TextCodePairIter<T> {
                 self.offset
             ))),
             ExpectedType::Str => {
-                let value_line = match decode_line(&self.line_buffer, self.string_encoding) {
+                if let Ok(raw_value) = value_str() {
+                    if let Some(value) = tokenized_string_code_pair_value(code, raw_value) {
+                        return Some(Ok(CodePair::new(code, value, code_offset)));
+                    }
+                }
+                let raw_value_bytes = self
+                    .line_buffer
+                    .strip_suffix(b"\r")
+                    .unwrap_or(&self.line_buffer);
+                if raw_value_bytes.is_ascii()
+                    && !raw_value_bytes.contains(&b'^')
+                    && !raw_value_bytes.contains(&b'\\')
+                {
+                    let value_line = match str::from_utf8(raw_value_bytes) {
+                        Ok(v) => v.to_owned(),
+                        Err(_) => return Some(Err(DxfError::MalformedString)),
+                    };
+                    return Some(Ok(CodePair::new(
+                        code,
+                        CodePairValue::Str(value_line),
+                        code_offset,
+                    )));
+                }
+
+                let value_line = match decode_line(raw_value_bytes, self.string_encoding) {
                     Ok(v) => v,
                     Err(e) => return Some(Err(e)),
                 };
                 let value_line = if self.string_encoding == encoding_rs::WINDOWS_1252 {
-                    un_escape_ascii_to_unicode(&value_line)
+                    un_escape_ascii_to_unicode(value_line.as_ref())
                 } else {
                     value_line
                 };
-                let value_line = CodePairValue::un_escape_string(&value_line);
+                let value_line = CodePairValue::un_escape_string(value_line.as_ref());
                 CodePairValue::Str(value_line.into_owned())
             }
             ExpectedType::Binary => {
@@ -271,10 +295,13 @@ impl<T: Read> BinaryCodePairIter<T> {
                     self.offset += 1; // account for the NULL byte that was interpreted as an empty string
                     value = try_from_dxf_result!(self.read_string_binary()); // now read the actual value
                 }
-                (
-                    CodePairValue::Str(CodePairValue::un_escape_string(&value).into_owned()),
-                    value.len() + 1, // +1 to account for the NULL terminator
-                )
+                let value = if let Some(value) = tokenized_string_code_pair_value(code, &value) {
+                    value
+                } else {
+                    CodePairValue::Str(CodePairValue::un_escape_string(&value).into_owned())
+                };
+                let read_bytes = value_string_len(&value); // +1 to account for the NULL terminator
+                (value, read_bytes)
             }
             ExpectedType::Binary => {
                 let length = try_from_dxf_result!(read_u8_strict(&mut self.reader)) as usize;
@@ -342,6 +369,104 @@ where
         )),
     };
     Ok(iter)
+}
+
+fn tokenized_string_code_pair_value(code: i32, value: &str) -> Option<CodePairValue> {
+    tokenize_string_code_pair_value(code, value).map(CodePairValue::StaticStr)
+}
+
+fn value_string_len(value: &CodePairValue) -> usize {
+    match value {
+        CodePairValue::StaticStr(s) => s.len() + 1,
+        CodePairValue::Str(s) => s.len() + 1,
+        _ => unreachable!("expected string value"),
+    }
+}
+
+fn tokenize_string_code_pair_value(code: i32, value: &str) -> Option<&'static str> {
+    match code {
+        0 => match value {
+            "EOF" => Some("EOF"),
+            "SECTION" => Some("SECTION"),
+            "ENDSEC" => Some("ENDSEC"),
+            "TABLE" => Some("TABLE"),
+            "ENDTAB" => Some("ENDTAB"),
+            "BLOCK" => Some("BLOCK"),
+            "ENDBLK" => Some("ENDBLK"),
+            "LINE" => Some("LINE"),
+            "POINT" => Some("POINT"),
+            "LWPOLYLINE" => Some("LWPOLYLINE"),
+            "TEXT" => Some("TEXT"),
+            "MTEXT" => Some("MTEXT"),
+            "INSERT" => Some("INSERT"),
+            "VERTEX" => Some("VERTEX"),
+            "SEQEND" => Some("SEQEND"),
+            "ARC" => Some("ARC"),
+            "CIRCLE" => Some("CIRCLE"),
+            "ATTRIB" => Some("ATTRIB"),
+            "ATTDEF" => Some("ATTDEF"),
+            "POLYLINE" => Some("POLYLINE"),
+            "DICTIONARY" => Some("DICTIONARY"),
+            "BLOCK_RECORD" => Some("BLOCK_RECORD"),
+            "IMAGE" => Some("IMAGE"),
+            "IMAGEDEF" => Some("IMAGEDEF"),
+            "XRECORD" => Some("XRECORD"),
+            "LAYER" => Some("LAYER"),
+            "LTYPE" => Some("LTYPE"),
+            "STYLE" => Some("STYLE"),
+            "VIEW" => Some("VIEW"),
+            "VPORT" => Some("VPORT"),
+            "APPID" => Some("APPID"),
+            "DIMSTYLE" => Some("DIMSTYLE"),
+            "UCS" => Some("UCS"),
+            "MLINESTYLE" => Some("MLINESTYLE"),
+            "LAYOUT" => Some("LAYOUT"),
+            "MATERIAL" => Some("MATERIAL"),
+            "SUNSTUDY" => Some("SUNSTUDY"),
+            "SORTENTSTABLE" => Some("SORTENTSTABLE"),
+            _ => None,
+        },
+        100 => match value {
+            "AcDbEntity" => Some("AcDbEntity"),
+            "AcDbLine" => Some("AcDbLine"),
+            "AcDbPolyline" => Some("AcDbPolyline"),
+            "AcDbPoint" => Some("AcDbPoint"),
+            "AcDbText" => Some("AcDbText"),
+            "AcDbMText" => Some("AcDbMText"),
+            "AcDbProxyObject" => Some("AcDbProxyObject"),
+            "AcDbDictionary" => Some("AcDbDictionary"),
+            "AcDbBlockReference" => Some("AcDbBlockReference"),
+            "AcDbCircle" => Some("AcDbCircle"),
+            "AcDbArc" => Some("AcDbArc"),
+            "AcDbSymbolTable" => Some("AcDbSymbolTable"),
+            "AcDbSymbolTableRecord" => Some("AcDbSymbolTableRecord"),
+            "AcDbLayerTableRecord" => Some("AcDbLayerTableRecord"),
+            "AcDbBlockBegin" => Some("AcDbBlockBegin"),
+            "AcDbBlockEnd" => Some("AcDbBlockEnd"),
+            "AcDbVertex" => Some("AcDbVertex"),
+            "AcDb2dVertex" => Some("AcDb2dVertex"),
+            "AcDb2dPolyline" => Some("AcDb2dPolyline"),
+            "AcDb3dPolyline" => Some("AcDb3dPolyline"),
+            "AcDb3dPolylineVertex" => Some("AcDb3dPolylineVertex"),
+            "AcDbAlignedDimension" => Some("AcDbAlignedDimension"),
+            "AcDbRotatedDimension" => Some("AcDbRotatedDimension"),
+            "AcDbRadialDimension" => Some("AcDbRadialDimension"),
+            "AcDbDiametricDimension" => Some("AcDbDiametricDimension"),
+            "AcDb3PointAngularDimension" => Some("AcDb3PointAngularDimension"),
+            "AcDbOrdinateDimension" => Some("AcDbOrdinateDimension"),
+            "AcDbLayout" => Some("AcDbLayout"),
+            "AcDbXrecord" => Some("AcDbXrecord"),
+            "AcDbDataTable" => Some("AcDbDataTable"),
+            "AcDbLightList" => Some("AcDbLightList"),
+            "AcDbSectionSettings" => Some("AcDbSectionSettings"),
+            "AcDbSunStudy" => Some("AcDbSunStudy"),
+            "AcDbRasterImageDef" => Some("AcDbRasterImageDef"),
+            "AcDbFilter" => Some("AcDbFilter"),
+            "AcDbLayerFilter" => Some("AcDbLayerFilter"),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 use crate::{
-    CodePair, CodePairValue, Drawing, DrawingItem, DrawingItemMut, DxfError, DxfResult,
-    ExtensionGroup, Handle, Point, XData,
+    CodePair, Drawing, DrawingItem, DrawingItemMut, DxfError, DxfResult, ExtensionGroup, Handle,
+    Point, XData,
 };
 
 use crate::code_pair_put_back::CodePairPutBack;
@@ -128,11 +128,7 @@ impl Block {
             match iter.next() {
                 Some(Ok(pair)) => {
                     match pair {
-                        CodePair {
-                            code: 0,
-                            value: CodePairValue::Str(ref s),
-                            ..
-                        } if s == "ENDBLK" => {
+                        CodePair { code: 0, .. } if pair.assert_str()? == "ENDBLK" => {
                             // swallow all non-0 code pairs
                             loop {
                                 match iter.next() {

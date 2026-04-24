@@ -75,7 +75,15 @@ impl CodePair {
     }
     pub fn assert_string(&self) -> DxfResult<String> {
         match self.value {
+            CodePairValue::StaticStr(s) => Ok(s.to_string()),
             CodePairValue::Str(ref s) => Ok(s.clone()),
+            _ => Err(DxfError::WrongValueType(self.offset)),
+        }
+    }
+    pub fn assert_str(&self) -> DxfResult<&str> {
+        match self.value {
+            CodePairValue::StaticStr(s) => Ok(s),
+            CodePairValue::Str(ref s) => Ok(s.as_str()),
             _ => Err(DxfError::WrongValueType(self.offset)),
         }
     }
@@ -97,7 +105,7 @@ impl CodePair {
 impl CodePair {
     pub(crate) fn as_handle(&self) -> DxfResult<Handle> {
         let mut bytes = vec![];
-        parse_hex_string(self.assert_string()?.trim(), &mut bytes, self.offset)?;
+        parse_hex_string(self.assert_str()?.trim(), &mut bytes, self.offset)?;
         while bytes.len() < 8 {
             bytes.insert(0, 0);
         }

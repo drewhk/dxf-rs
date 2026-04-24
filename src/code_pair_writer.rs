@@ -51,6 +51,15 @@ impl<'a, T: Write + ?Sized> CodePairWriter<'a, T> {
         self.writer
             .write_fmt(format_args!("{: >3}\r\n", pair.code))?;
         match pair.value {
+            CodePairValue::StaticStr(s) => {
+                let s = escape_control_characters(s);
+                let s = if self.text_as_ascii {
+                    escape_unicode_to_ascii(&s)
+                } else {
+                    s
+                };
+                self.writer.write_fmt(format_args!("{s}\r\n"))?;
+            }
             CodePairValue::Str(ref s) => {
                 let s = escape_control_characters(s);
                 let s = if self.text_as_ascii {
@@ -88,6 +97,13 @@ impl<'a, T: Write + ?Sized> CodePairWriter<'a, T> {
             CodePairValue::Long(l) => self.writer.write_i64::<LittleEndian>(l)?,
             CodePairValue::Short(s) => self.writer.write_i16::<LittleEndian>(s)?,
             CodePairValue::Double(d) => self.writer.write_f64::<LittleEndian>(d)?,
+            CodePairValue::StaticStr(s) => {
+                for &b in escape_control_characters(s).as_bytes() {
+                    self.writer.write_u8(b)?;
+                }
+
+                self.writer.write_u8(0)?;
+            }
             CodePairValue::Str(ref s) => {
                 for &b in escape_control_characters(s).as_bytes() {
                     self.writer.write_u8(b)?;

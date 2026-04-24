@@ -18,7 +18,6 @@ pub fn generate_tables(generated_dir: &Path) {
 
 use crate::{
     CodePair,
-    CodePairValue,
     Color,
     Drawing,
     DrawingItem,
@@ -146,7 +145,7 @@ fn generate_table_reader(fun: &mut String, element: &Element) {
     fun.push_str("                return Err(DxfError::ExpectedTableType(pair.offset));\n");
     fun.push_str("            }\n");
     fun.push('\n');
-    fun.push_str("            match &*pair.assert_string()? {\n");
+    fun.push_str("            match pair.assert_str()? {\n");
 
     for table in &element.children {
         fun.push_str(&format!(
@@ -160,7 +159,7 @@ fn generate_table_reader(fun: &mut String, element: &Element) {
     fun.push_str("            }\n");
     fun.push('\n');
     fun.push_str("            match iter.next() {\n");
-    fun.push_str("                Some(Ok(CodePair { code: 0, value: CodePairValue::Str(ref s), .. })) if s == \"ENDTAB\" => (),\n");
+    fun.push_str("                Some(Ok(pair)) if pair.code == 0 && pair.assert_str()? == \"ENDTAB\" => (),\n");
     fun.push_str("                Some(Ok(pair)) => return Err(DxfError::UnexpectedCodePair(pair, String::from(\"expected 0/ENDTAB\"))),\n");
     fun.push_str("                Some(Err(e)) => return Err(e),\n");
     fun.push_str("                None => return Err(DxfError::UnexpectedEndOfInput),\n");
@@ -185,7 +184,7 @@ fn generate_table_reader(fun: &mut String, element: &Element) {
         fun.push_str("            Some(Ok(pair)) => {\n");
         fun.push_str("                if pair.code == 0 {\n");
         fun.push_str(&format!(
-            "                    if pair.assert_string()? != \"{table_type}\" {{\n",
+            "                    if pair.assert_str()? != \"{table_type}\" {{\n",
             table_type = attr(table, "TypeString")
         ));
         fun.push_str("                        iter.put_back(Ok(pair));\n");

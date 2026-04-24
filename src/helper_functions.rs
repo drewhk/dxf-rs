@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::io;
 use std::io::{BufRead, Read};
@@ -301,7 +302,7 @@ where
 {
     let mut bytes = Vec::new();
     read_line_bytes_slow_into(reader, allow_bom, &mut bytes)?;
-    decode_line(&bytes, encoding)
+    Ok(decode_line(&bytes, encoding)?.into_owned())
 }
 
 pub(crate) fn read_line_bytes_into<T>(
@@ -365,10 +366,13 @@ where
     Ok(())
 }
 
-pub(crate) fn decode_line(bytes: &[u8], encoding: &'static Encoding) -> DxfResult<String> {
+pub(crate) fn decode_line<'a>(
+    bytes: &'a [u8],
+    encoding: &'static Encoding,
+) -> DxfResult<Cow<'a, str>> {
     let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
     let result = match encoding.decode(bytes) {
-        (result, _, false) => String::from(&*result),
+        (result, _, false) => result,
         (_, _, true) => return Err(DxfError::MalformedString),
     };
 

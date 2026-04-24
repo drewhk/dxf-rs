@@ -29,7 +29,7 @@ impl Header {
                             break;
                         }
                         9 => {
-                            let last_header_variable = pair.assert_string()?;
+                            let last_header_variable = pair.assert_str()?;
                             loop {
                                 match iter.next() {
                                     Some(Ok(pair)) => {
@@ -38,8 +38,7 @@ impl Header {
                                             iter.put_back(Ok(pair));
                                             break;
                                         } else {
-                                            header
-                                                .set_header_value(&last_header_variable, &pair)?;
+                                            header.set_header_value(last_header_variable, &pair)?;
                                             if last_header_variable == "$ACADVER"
                                                 && header.version >= AcadVersion::R2007
                                             {

@@ -120,7 +120,7 @@ impl Class {
             match iter.next() {
                 Some(Ok(pair)) => {
                     if pair.code == 0 {
-                        match &*pair.assert_string()? {
+                        match pair.assert_str()? {
                             "ENDSEC" => {
                                 iter.put_back(Ok(pair));
                                 break;
