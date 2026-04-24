@@ -10,8 +10,8 @@
     <Field Name="x_data" Code="1001" Type="XData" DefaultValue="vec![]" AllowMultiples="true" />
     <Pointer Name="owner" Code="330" />
     <Field Name="is_in_paper_space" Code="67" Type="bool" DefaultValue="false" ReadConverter="as_bool({})" WriteConverter="as_i16({})" DisableWritingDefault="true" MinVersion="R12" />
-    <Field Name="layer" Code="8" Type="String" DefaultValue='String::from("0")' />
-    <Field Name="line_type_name" Code="6" Type="String" DefaultValue='String::from("BYLAYER")' DisableWritingDefault="true" />
+    <Field Name="layer" Code="8" Type="LayerId" DefaultValue='LayerId::zero()' ReaderOverride="LayerId::named(pair.assert_string()?)" WriteConverter="drawing.layer_name(&amp;{}).expect(&quot;entity layer should resolve during save&quot;)" />
+    <Field Name="line_type_name" Code="6" Type="LineTypeId" DefaultValue='LineTypeId::by_layer()' ReaderOverride="LineTypeId::named(pair.assert_string()?)" WriteConverter="drawing.line_type_name(&amp;{}).expect(&quot;entity line type should resolve during save&quot;)" DisableWritingDefault="true" />
     <Field Name="elevation" Code="38" Type="f64" DefaultValue="0.0" DisableWritingDefault="true" MaxVersion="R12" />
     <Pointer Name="material" Code="347" Type="Object" SubType="Material" MinVersion="R2007" />
     <Field Name="color" Code="62" Type="Color" DefaultValue="Color::by_layer()" ReadConverter="Color::from_raw_value({})" WriteConverter="{}.raw_value()" DisableWritingDefault="true" />

@@ -2,7 +2,7 @@
 
 use enum_primitive::FromPrimitive;
 
-use crate::{CodePair, Color, DxfError, DxfResult, Handle, Point, Vector};
+use crate::{CodePair, Color, DxfError, DxfResult, Handle, LayerId, Point, Vector};
 
 use crate::code_pair_put_back::CodePairPutBack;
 use crate::entities::*;
@@ -385,7 +385,9 @@ impl EntityType {
 impl EntityCommon {
     /// Ensures all values are valid.
     pub fn normalize(&mut self) {
-        default_if_empty(&mut self.layer, "0");
+        if matches!(self.layer, LayerId::Named(ref name) if name.is_empty()) {
+            self.layer = LayerId::zero();
+        }
     }
 }
 
@@ -1295,15 +1297,17 @@ impl Entity {
         pairs: &mut Vec<CodePair>,
         version: AcadVersion,
         write_handles: bool,
+        drawing: &Drawing,
     ) {
         if self.specific.is_supported_on_version(version) {
             pairs.push(CodePair::new_str(0, self.specific.to_type_string()));
-            self.common.add_code_pairs(pairs, version, write_handles);
+            self.common
+                .add_code_pairs(pairs, version, write_handles, drawing);
             if !self.add_custom_code_pairs(pairs, version) {
                 self.specific.add_code_pairs(pairs, &self.common, version);
             }
 
-            self.add_post_code_pairs(pairs, version, write_handles);
+            self.add_post_code_pairs(pairs, version, write_handles, drawing);
             for x in &self.common.x_data {
                 x.add_code_pairs(pairs, version);
             }
@@ -1537,6 +1541,7 @@ impl Entity {
         pairs: &mut Vec<CodePair>,
         version: AcadVersion,
         write_handles: bool,
+        drawing: &Drawing,
     ) {
         match self.specific {
             EntityType::Attribute(ref att) => self.add_code_pairs_attribute_m_text(
@@ -1544,12 +1549,14 @@ impl Entity {
                 att.m_text.clone(),
                 version,
                 write_handles,
+                drawing,
             ),
             EntityType::AttributeDefinition(ref att) => self.add_code_pairs_attribute_m_text(
                 pairs,
                 att.m_text.clone(),
                 version,
                 write_handles,
+                drawing,
             ),
             EntityType::Insert(ref ins) => {
                 for (a, att_handle) in &ins.__attributes_and_handles {
@@ -1560,7 +1567,7 @@ impl Entity {
                         },
                         specific: EntityType::Attribute(a.clone()),
                     };
-                    a.add_code_pairs(pairs, version, write_handles);
+                    a.add_code_pairs(pairs, version, write_handles, drawing);
                 }
                 if !ins.__attributes_and_handles.is_empty() {
                     Entity::add_code_pairs_seqend(pairs, &ins.__seqend_handle, write_handles);
@@ -1584,7 +1591,7 @@ impl Entity {
                         },
                         specific: EntityType::Vertex(v),
                     };
-                    v.add_code_pairs(pairs, version, write_handles);
+                    v.add_code_pairs(pairs, version, write_handles, drawing);
                 }
                 Entity::add_code_pairs_seqend(pairs, &poly.__seqend_handle, write_handles);
             }
@@ -1597,6 +1604,7 @@ impl Entity {
         m_text: MText,
         version: AcadVersion,
         write_handles: bool,
+        drawing: &Drawing,
     ) {
         let m_text_common = EntityCommon {
             handle: Handle::empty(), // TODO: set handle
@@ -1609,7 +1617,7 @@ impl Entity {
             common: m_text_common,
             specific: EntityType::MText(m_text),
         };
-        m_text.add_code_pairs(pairs, version, write_handles);
+        m_text.add_code_pairs(pairs, version, write_handles, drawing);
     }
     fn add_code_pairs_seqend(pairs: &mut Vec<CodePair>, handle: &Handle, write_handles: bool) {
         pairs.push(CodePair::new_str(0, "SEQEND"));
@@ -1708,8 +1716,9 @@ mod tests {
 
     #[test]
     fn read_common_entity_fields() {
-        let ent = read_entity("LINE", vec![CodePair::new_str(8, "layer")]);
-        assert_eq!("layer", ent.common.layer);
+        let drawing = from_section("ENTITIES", vec![CodePair::new_str(0, "LINE"), CodePair::new_str(8, "layer")]);
+        let ent = drawing.entities().next().unwrap();
+        assert_eq!(Some("layer"), drawing.layer_name(&ent.common.layer));
     }
 
     #[test]
@@ -1742,7 +1751,7 @@ mod tests {
             common: Default::default(),
             specific: EntityType::Line(Default::default()),
         };
-        "some-layer".clone_into(&mut ent.common.layer);
+        ent.common.layer = LayerId::named("some-layer");
         drawing.add_entity(ent);
         assert_contains_pairs(
             &drawing,
@@ -1763,7 +1772,7 @@ mod tests {
             common: Default::default(),
             specific: EntityType::Line(Default::default()),
         };
-        "some-layer".clone_into(&mut ent.common.layer);
+        ent.common.layer = LayerId::named("some-layer");
         drawing.add_entity(ent);
         assert_contains_pairs(
             &drawing,

@@ -1,6 +1,6 @@
 use crate::helper_functions::*;
 use crate::tables::*;
-use crate::Color;
+use crate::{Color, LineTypeId};
 
 //------------------------------------------------------------------------------
 //                                                                         Layer
@@ -8,7 +8,9 @@ use crate::Color;
 impl Layer {
     /// Ensure all values are valid.
     pub fn normalize(&mut self) {
-        default_if_empty(&mut self.line_type_name, "CONTINUOUS");
+        if matches!(self.line_type_name, LineTypeId::Named(ref name) if name.is_empty()) {
+            self.line_type_name = LineTypeId::named("CONTINUOUS");
+        }
         match self.color.raw_value() {
             0 | 256 => self.color = Color::from_raw_value(7), // BYLAYER and BYBLOCK aren't valid layer colors
             _ => (),
@@ -209,12 +211,12 @@ mod tests {
         let mut layer = Layer {
             name: String::from("layer-name"),
             color: Color::by_layer(), // value 256 not valid; normalized to 7
-            line_type_name: String::from(""), // empty string not valid; normalized to CONTINUOUS
+            line_type_name: LineTypeId::named(""), // empty string not valid; normalized to CONTINUOUS
             ..Default::default()
         };
         layer.normalize();
         assert_eq!(Some(7), layer.color.index());
-        assert_eq!("CONTINUOUS", layer.line_type_name);
+        assert_eq!(LineTypeId::named("CONTINUOUS"), layer.line_type_name);
     }
 
     #[test]
@@ -344,7 +346,7 @@ mod tests {
         assert_eq!(0, file.line_types().count());
         file.add_entity(Entity {
             common: EntityCommon {
-                line_type_name: String::from("line type"),
+                line_type_name: LineTypeId::named("line type"),
                 ..Default::default()
             },
             specific: EntityType::Line(Default::default()),

@@ -10,11 +10,11 @@ use crate::header::*;
 use crate::objects::*;
 use crate::tables::*;
 
-use crate::{CodePair, DxfError, DxfResult, Handle};
+use crate::{CodePair, DxfError, DxfResult, Handle, LayerId, LineTypeId};
 
 use crate::dxb_reader::DxbReader;
 use crate::dxb_writer::DxbWriter;
-use crate::entity_iter::EntityIter;
+use crate::entity_iter::{collect_entities, EntityIter};
 use crate::helper_functions::*;
 use crate::object_iter::ObjectIter;
 
@@ -279,6 +279,29 @@ impl Drawing {
     pub fn layers(&self) -> impl Iterator<Item = &Layer> {
         self.__layers.iter()
     }
+    /// Returns the canonical identifier for the specified layer name.
+    pub fn layer_id(&self, name: &str) -> Option<LayerId> {
+        self.__layers
+            .iter()
+            .find(|layer| layer.name == name)
+            .map(|layer| LayerId::handle(layer.handle))
+    }
+    /// Resolves a layer identifier to a layer.
+    pub fn layer_by_id(&self, layer_id: &LayerId) -> Option<&Layer> {
+        match layer_id {
+            LayerId::Zero => self.__layers.iter().find(|layer| layer.name == "0"),
+            LayerId::Named(name) => self.__layers.iter().find(|layer| layer.name == *name),
+            LayerId::Handle(handle) => self.__layers.iter().find(|layer| layer.handle == *handle),
+        }
+    }
+    /// Resolves a layer identifier to a layer name.
+    pub fn layer_name<'a>(&'a self, layer_id: &'a LayerId) -> Option<&'a str> {
+        match layer_id {
+            LayerId::Zero => Some("0"),
+            LayerId::Named(name) => Some(name.as_str()),
+            LayerId::Handle(_) => self.layer_by_id(layer_id).map(|layer| layer.name.as_str()),
+        }
+    }
     /// Returns an iterator for all mutable layers.
     pub fn layers_mut(&mut self) -> impl Iterator<Item = &mut Layer> {
         self.__layers.iter_mut()
@@ -295,6 +318,33 @@ impl Drawing {
     /// Returns an iterator for all line types.
     pub fn line_types(&self) -> impl Iterator<Item = &LineType> {
         self.__line_types.iter()
+    }
+    /// Returns the canonical identifier for the specified line type name.
+    pub fn line_type_id(&self, name: &str) -> Option<LineTypeId> {
+        self.__line_types
+            .iter()
+            .find(|line_type| line_type.name == name)
+            .map(|line_type| LineTypeId::handle(line_type.handle))
+    }
+    /// Resolves a line type identifier to a line type.
+    pub fn line_type_by_id(&self, line_type_id: &LineTypeId) -> Option<&LineType> {
+        match line_type_id {
+            LineTypeId::ByLayer => self.__line_types.iter().find(|line_type| line_type.name == "BYLAYER"),
+            LineTypeId::ByBlock => self.__line_types.iter().find(|line_type| line_type.name == "BYBLOCK"),
+            LineTypeId::Named(name) => self.__line_types.iter().find(|line_type| line_type.name == *name),
+            LineTypeId::Handle(handle) => self.__line_types.iter().find(|line_type| line_type.handle == *handle),
+        }
+    }
+    /// Resolves a line type identifier to a line type name.
+    pub fn line_type_name<'a>(&'a self, line_type_id: &'a LineTypeId) -> Option<&'a str> {
+        match line_type_id {
+            LineTypeId::ByLayer => Some("BYLAYER"),
+            LineTypeId::ByBlock => Some("BYBLOCK"),
+            LineTypeId::Named(name) => Some(name.as_str()),
+            LineTypeId::Handle(_) => self
+                .line_type_by_id(line_type_id)
+                .map(|line_type| line_type.name.as_str()),
+        }
     }
     /// Returns an iterator for all mutable line types.
     pub fn line_types_mut(&mut self) -> impl Iterator<Item = &mut LineType> {
@@ -660,6 +710,12 @@ impl Drawing {
         }
     }
     pub(crate) fn add_block_no_handle_set(&mut self, mut block: Block) -> &Block {
+        block.layer = self.canonicalize_layer_id(block.layer);
+        for ent in &mut block.entities {
+            ent.common.layer = self.canonicalize_layer_id(ent.common.layer.clone());
+            ent.common.line_type_name =
+                self.canonicalize_line_type_id(ent.common.line_type_name.clone());
+        }
         self.ensure_layer_is_present_for_block(&block);
         self.ensure_line_type_is_present_for_block(&block);
         self.ensure_block_record_is_present_for_block(&mut block);
@@ -667,11 +723,12 @@ impl Drawing {
         self.__blocks.push(block);
         self.__blocks.last().unwrap()
     }
-    fn add_entity_no_handle_set(&mut self, entity: Entity) -> &Entity {
+    fn add_entity_no_handle_set(&mut self, mut entity: Entity) -> &Entity {
+        entity.common.layer = self.canonicalize_layer_id(entity.common.layer);
+        entity.common.line_type_name =
+            self.canonicalize_line_type_id(entity.common.line_type_name);
         self.ensure_mline_style_is_present_for_entity(&entity);
         self.ensure_dimension_style_is_present_for_entity(&entity);
-        self.ensure_layer_is_present(&entity.common.layer);
-        self.ensure_line_type_is_present(&entity.common.line_type_name);
         self.ensure_text_style_is_present_for_entity(&entity);
         self.__entities.push(entity);
         self.__entities.last().unwrap()
@@ -702,7 +759,8 @@ impl Drawing {
         self.__dim_styles.push(dim_style);
         self.__dim_styles.last().unwrap()
     }
-    pub(crate) fn add_layer_no_handle_set(&mut self, layer: Layer) -> &Layer {
+    pub(crate) fn add_layer_no_handle_set(&mut self, mut layer: Layer) -> &Layer {
+        layer.line_type_name = self.canonicalize_line_type_id(layer.line_type_name);
         self.ensure_line_type_is_present(&layer.line_type_name);
         self.__layers.push(layer);
         self.__layers.last().unwrap()
@@ -788,9 +846,9 @@ impl Drawing {
         }
     }
     fn ensure_layer_is_present_for_block(&mut self, block: &Block) {
-        self.ensure_layer_is_present(&block.layer);
+        self.canonicalize_layer_id(block.layer.clone());
         for ent in &block.entities {
-            self.ensure_layer_is_present(&ent.common.layer);
+            self.canonicalize_layer_id(ent.common.layer.clone());
         }
     }
     fn ensure_layer_is_present_for_object(&mut self, obj: &Object) {
@@ -808,17 +866,28 @@ impl Drawing {
             _ => (),
         }
     }
-    fn ensure_layer_is_present(&mut self, layer_name: &str) {
-        if !self.layers().any(|l| l.name == *layer_name) {
-            self.add_layer(Layer {
+    fn ensure_layer_is_present(&mut self, layer_name: &str) -> LayerId {
+        if let Some(layer_id) = self.layer_id(layer_name) {
+            layer_id
+        } else {
+            let layer = self.add_layer(Layer {
                 name: String::from(layer_name),
                 ..Default::default()
             });
+            LayerId::handle(layer.handle)
+        }
+    }
+    fn canonicalize_layer_id(&mut self, layer_id: LayerId) -> LayerId {
+        match layer_id {
+            LayerId::Zero => self.ensure_layer_is_present("0"),
+            LayerId::Named(name) => self.ensure_layer_is_present(&name),
+            LayerId::Handle(handle) if handle.is_empty() => self.ensure_layer_is_present("0"),
+            LayerId::Handle(handle) => LayerId::Handle(handle),
         }
     }
     fn ensure_line_type_is_present_for_block(&mut self, block: &Block) {
         for ent in &block.entities {
-            self.ensure_line_type_is_present(&ent.common.line_type_name);
+            self.canonicalize_line_type_id(ent.common.line_type_name.clone());
         }
     }
     fn ensure_block_record_is_present_for_block(&mut self, block: &mut Block) {
@@ -834,15 +903,53 @@ impl Drawing {
     }
     fn ensure_line_type_is_present_for_object(&mut self, obj: &Object) {
         if let ObjectType::MLineStyle(ref style) = &obj.specific {
-            self.ensure_line_type_is_present(&style.style_name);
+            self.ensure_line_type_is_present(&LineTypeId::named(style.style_name.clone()));
         }
     }
-    fn ensure_line_type_is_present(&mut self, line_type_name: &str) {
-        if !self.line_types().any(|lt| lt.name == *line_type_name) {
-            self.add_line_type(LineType {
-                name: String::from(line_type_name),
-                ..Default::default()
-            });
+    fn ensure_line_type_is_present(&mut self, line_type_name: &LineTypeId) -> LineTypeId {
+        match line_type_name {
+            LineTypeId::ByLayer => {
+                if self.line_type_id("BYLAYER").is_none() {
+                    self.add_line_type(LineType {
+                        name: String::from("BYLAYER"),
+                        ..Default::default()
+                    });
+                }
+                LineTypeId::ByLayer
+            }
+            LineTypeId::ByBlock => {
+                if self.line_type_id("BYBLOCK").is_none() {
+                    self.add_line_type(LineType {
+                        name: String::from("BYBLOCK"),
+                        ..Default::default()
+                    });
+                }
+                LineTypeId::ByBlock
+            }
+            LineTypeId::Named(name) => {
+                if let Some(line_type_id) = self.line_type_id(name) {
+                    line_type_id
+                } else {
+                    let line_type = self.add_line_type(LineType {
+                        name: String::from(name),
+                        ..Default::default()
+                    });
+                    LineTypeId::handle(line_type.handle)
+                }
+            }
+            LineTypeId::Handle(handle) if handle.is_empty() => LineTypeId::ByLayer,
+            LineTypeId::Handle(handle) => LineTypeId::Handle(*handle),
+        }
+    }
+    fn canonicalize_line_type_id(&mut self, line_type_id: LineTypeId) -> LineTypeId {
+        match line_type_id {
+            LineTypeId::ByLayer => self.ensure_line_type_is_present(&LineTypeId::ByLayer),
+            LineTypeId::ByBlock => self.ensure_line_type_is_present(&LineTypeId::ByBlock),
+            LineTypeId::Named(name) => self.ensure_line_type_is_present(&LineTypeId::Named(name)),
+            LineTypeId::Handle(handle) if handle.is_empty() => {
+                self.ensure_line_type_is_present(&LineTypeId::ByLayer)
+            }
+            LineTypeId::Handle(handle) => LineTypeId::Handle(handle),
         }
     }
     fn ensure_text_style_is_present_for_entity(&mut self, entity: &Entity) {
@@ -924,7 +1031,7 @@ impl Drawing {
         pairs.push(CodePair::new_str(0, "SECTION"));
         pairs.push(CodePair::new_str(2, "BLOCKS"));
         for b in &self.__blocks {
-            b.add_code_pairs(pairs, self.header.version, write_handles);
+            b.add_code_pairs(pairs, self.header.version, write_handles, self);
         }
 
         pairs.push(CodePair::new_str(0, "ENDSEC"));
@@ -933,7 +1040,7 @@ impl Drawing {
         pairs.push(CodePair::new_str(0, "SECTION"));
         pairs.push(CodePair::new_str(2, "ENTITIES"));
         for e in &self.__entities {
-            e.add_code_pairs(pairs, self.header.version, write_handles);
+            e.add_code_pairs(pairs, self.header.version, write_handles, self);
         }
 
         pairs.push(CodePair::new_str(0, "ENDSEC"));
@@ -1054,15 +1161,13 @@ impl Drawing {
     }
     fn read_entities(&mut self, iter: &mut CodePairPutBack) -> DxfResult<()> {
         let mut iter = EntityIter { iter };
-        let mut entities = vec![];
-        iter.read_entities_into_vec(&mut entities)?;
-        for e in entities {
+        collect_entities(&mut iter, |e| {
             if e.common.handle.is_empty() {
                 self.add_entity(e);
             } else {
                 self.add_entity_no_handle_set(e);
             }
-        }
+        })?;
         Ok(())
     }
     fn read_objects(&mut self, iter: &mut CodePairPutBack) -> DxfResult<()> {
@@ -1194,9 +1299,9 @@ impl Drawing {
     }
     fn ensure_line_types(&mut self) {
         // ensure all line_types that should exist do
-        self.ensure_line_type_is_present("BYLAYER");
-        self.ensure_line_type_is_present("BYBLOCK");
-        self.ensure_line_type_is_present("CONTINUOUS");
+        self.ensure_line_type_is_present(&LineTypeId::named("BYLAYER"));
+        self.ensure_line_type_is_present(&LineTypeId::named("BYBLOCK"));
+        self.ensure_line_type_is_present(&LineTypeId::named("CONTINUOUS"));
     }
     fn ensure_text_styles(&mut self) {
         // ensure all styles that should exist do
@@ -1647,7 +1752,7 @@ mod tests {
 
         drawing.add_entity(Entity {
             common: EntityCommon {
-                layer: String::from("some-layer"),
+                layer: LayerId::named("some-layer"),
                 ..Default::default()
             },
             specific: EntityType::Line(Default::default()),
@@ -1696,7 +1801,7 @@ mod tests {
 
         drawing.add_entity(Entity {
             common: EntityCommon {
-                layer: String::from("some-layer"),
+                layer: LayerId::named("some-layer"),
                 ..Default::default()
             },
             specific: EntityType::Line(Default::default()),
@@ -1706,6 +1811,23 @@ mod tests {
             .filter(|&l| l.name == "some-layer")
             .collect::<Vec<_>>();
         assert_eq!(1, layers.len());
+    }
+
+    #[test]
+    fn entity_layer_is_canonicalized_to_layer_id() {
+        let mut drawing = Drawing::new();
+        drawing.add_entity(Entity {
+            common: EntityCommon {
+                layer: LayerId::named("some-layer"),
+                ..Default::default()
+            },
+            specific: EntityType::Line(Default::default()),
+        });
+
+        let entity = drawing.entities().next().unwrap();
+        let layer_id = drawing.layer_id("some-layer").unwrap();
+        assert_eq!(layer_id, entity.common.layer);
+        assert_eq!(Some("some-layer"), drawing.layer_name(&entity.common.layer));
     }
 
     #[test]
@@ -1773,7 +1895,7 @@ mod tests {
 
         drawing.add_entity(Entity {
             common: EntityCommon {
-                line_type_name: String::from("some-line-type"),
+                line_type_name: LineTypeId::named("some-line-type"),
                 ..Default::default()
             },
             specific: EntityType::Line(Default::default()),
@@ -1823,7 +1945,7 @@ mod tests {
 
         drawing.add_entity(Entity {
             common: EntityCommon {
-                line_type_name: String::from("some-line-type"),
+                line_type_name: LineTypeId::named("some-line-type"),
                 ..Default::default()
             },
             specific: EntityType::Line(Default::default()),

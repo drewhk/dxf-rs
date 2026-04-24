@@ -1,6 +1,6 @@
 use std::io::Read;
 
-use crate::{Block, Color, Drawing, DxfError, DxfResult, Point};
+use crate::{Block, Color, Drawing, DxfError, DxfResult, LayerId, Point};
 
 use crate::dxb_item_type::DxbItemType;
 use crate::entities::*;
@@ -156,7 +156,7 @@ impl<T: Read> DxbReader<T> {
         }
 
         let mut gathered_entities = vec![];
-        collect_entities(&mut entities.into_iter(), &mut gathered_entities)?;
+        collect_entities(&mut entities.into_iter(), |entity| gathered_entities.push(entity))?;
         let mut drawing = Drawing::new();
         drawing.clear();
         match block_base {
@@ -271,7 +271,7 @@ impl<T: Read> DxbReader<T> {
     fn wrap_common_values(&self, specific: EntityType) -> Entity {
         let mut entity = Entity::new(specific);
         entity.common.color = self.current_color.clone();
-        entity.common.layer.clone_from(&self.layer_name);
+        entity.common.layer = LayerId::named(&self.layer_name);
         entity
     }
     fn read_null_terminated_string(&mut self) -> DxfResult<String> {

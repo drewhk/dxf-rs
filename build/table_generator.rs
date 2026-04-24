@@ -26,6 +26,7 @@ use crate::{
     DxfResult,
     ExtensionGroup,
     Handle,
+    LineTypeId,
     LineWeight,
     Point,
     Vector,

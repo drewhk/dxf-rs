@@ -11,7 +11,10 @@
 //!
 //! let drawing = Drawing::load_file("path/to/file.dxf")?;
 //! for e in drawing.entities() {
-//!     println!("found entity on layer {}", e.common.layer);
+//!     println!(
+//!         "found entity on layer {}",
+//!         drawing.layer_name(&e.common.layer).unwrap_or("0")
+//!     );
 //!     match e.specific {
 //!         EntityType::Circle(ref circle) => {
 //!             // do something with the circle
@@ -104,6 +107,12 @@ pub use crate::data_table_value::DataTableValue;
 
 mod handle;
 pub use crate::handle::Handle;
+
+mod layer_id;
+pub use crate::layer_id::LayerId;
+
+mod line_type_id;
+pub use crate::line_type_id::LineTypeId;
 
 #[macro_use]
 mod helper_functions;

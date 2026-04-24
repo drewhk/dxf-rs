@@ -27,6 +27,8 @@ use crate::{
     DxfResult,
     ExtensionGroup,
     Handle,
+    LayerId,
+    LineTypeId,
     LwPolylineVertex,
     Point,
     Vector,
@@ -199,7 +201,7 @@ fn generate_base_entity(fun: &mut String, element: &Element) {
     fun.push_str("    }\n");
 
     ///////////////////////////////////////////////////////////// add_code_pairs
-    fun.push_str("    pub(crate) fn add_code_pairs(&self, pairs: &mut Vec<CodePair>, version: AcadVersion, write_handles: bool) {\n");
+    fun.push_str("    pub(crate) fn add_code_pairs(&self, pairs: &mut Vec<CodePair>, version: AcadVersion, write_handles: bool, drawing: &Drawing) {\n");
     fun.push_str("        let ent = self;\n");
     for line in generate_write_code_pairs(entity) {
         fun.push_str(&format!("        {line}\n"));

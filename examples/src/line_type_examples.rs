@@ -1,5 +1,5 @@
 use dxf::entities::*;
-use dxf::{Drawing, Point};
+use dxf::{Drawing, LineTypeId, Point};
 
 pub fn all() -> dxf::DxfResult<()> {
     apply_line_types_to_entities()?;
@@ -29,7 +29,7 @@ fn apply_line_types_to_entities() -> dxf::DxfResult<()> {
     //
     let line = Line::new(Point::new(0.0, 0.0, 0.0), Point::new(10.0, 10.0, 0.0));
     let mut line = Entity::new(EntityType::Line(line));
-    line.common.line_type_name = String::from("dashed-lines");
+    line.common.line_type_name = LineTypeId::named("dashed-lines");
     drawing.add_entity(line);
 
     drawing.save_file("apply_line_types_to_entities.dxf")?;

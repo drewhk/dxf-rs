@@ -22,13 +22,14 @@ impl Iterator for EntityIter<'_> {
 
 impl EntityIter<'_> {
     pub(crate) fn read_entities_into_vec(&mut self, entities: &mut Vec<Entity>) -> DxfResult<()> {
-        collect_entities(self, entities)
+        collect_entities(self, |entity| entities.push(entity))
     }
 }
 
-pub(crate) fn collect_entities<I>(iter: &mut I, entities: &mut Vec<Entity>) -> DxfResult<()>
+pub(crate) fn collect_entities<I, F>(iter: &mut I, mut sink: F) -> DxfResult<()>
 where
     I: Iterator<Item = Entity>,
+    F: FnMut(Entity),
 {
     fn swallow_seqend<I>(iter: &mut PutBack<I>) -> DxfResult<()>
     where
@@ -81,7 +82,7 @@ where
                     Err(e) => return Err(e),
                 }
 
-                entities.push(Entity {
+                sink(Entity {
                     common: common.clone(), // 18 fields
                     specific: EntityType::Attribute(att),
                 });
@@ -97,7 +98,7 @@ where
                     Err(e) => return Err(e),
                 }
 
-                entities.push(Entity {
+                sink(Entity {
                     common: common.clone(), // 18 fields
                     specific: EntityType::AttributeDefinition(att),
                 });
@@ -127,7 +128,7 @@ where
                 swallow_seqend(&mut iter)?;
 
                 // and finally keep the INSERT
-                entities.push(Entity {
+                sink(Entity {
                     common: common.clone(), // 18 fields
                     specific: EntityType::Insert(ins),
                 });
@@ -157,12 +158,12 @@ where
                 swallow_seqend(&mut iter)?;
 
                 // and finally keep the POLYLINE
-                entities.push(Entity {
+                sink(Entity {
                     common: common.clone(), // 18 fields
                     specific: EntityType::Polyline(poly),
                 });
             }
-            Some(entity) => entities.push(entity),
+            Some(entity) => sink(entity),
             None => break,
         }
     }

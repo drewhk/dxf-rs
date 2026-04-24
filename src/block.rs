@@ -1,6 +1,6 @@
 use crate::{
     CodePair, Drawing, DrawingItem, DrawingItemMut, DxfError, DxfResult, ExtensionGroup, Handle,
-    Point, XData,
+    LayerId, Point, XData,
 };
 
 use crate::code_pair_put_back::CodePairPutBack;
@@ -20,7 +20,7 @@ pub struct Block {
     #[doc(hidden)]
     pub __owner_handle: Handle,
     /// The name of the layer containing the block.
-    pub layer: String,
+    pub layer: LayerId,
     /// The name of the block.
     pub name: String,
     /// Block-type flags.
@@ -93,7 +93,9 @@ impl Block {
     }
     /// Ensure all values are valid.
     pub fn normalize(&mut self) {
-        default_if_empty(&mut self.layer, "0");
+        if matches!(self.layer, LayerId::Named(ref name) if name.is_empty()) {
+            self.layer = LayerId::zero();
+        }
     }
 }
 
@@ -102,7 +104,7 @@ impl Default for Block {
         Block {
             handle: Handle::empty(),
             __owner_handle: Handle::empty(),
-            layer: String::from("0"),
+            layer: LayerId::zero(),
             name: String::new(),
             flags: 0,
             base_point: Point::origin(),
@@ -164,7 +166,7 @@ impl Block {
                                 3 => (), // another instance of the name
                                 4 => current.description = pair.assert_string()?,
                                 5 => current.handle = pair.as_handle()?,
-                                8 => current.layer = pair.assert_string()?,
+                                8 => current.layer = LayerId::named(pair.assert_string()?),
                                 10 => current.base_point.x = pair.assert_f64()?,
                                 20 => current.base_point.y = pair.assert_f64()?,
                                 30 => current.base_point.z = pair.assert_f64()?,
@@ -200,6 +202,7 @@ impl Block {
         pairs: &mut Vec<CodePair>,
         version: AcadVersion,
         write_handles: bool,
+        drawing: &Drawing,
     ) {
         pairs.push(CodePair::new_str(0, "BLOCK"));
         if write_handles && version >= AcadVersion::R13 {
@@ -224,7 +227,12 @@ impl Block {
             pairs.push(CodePair::new_i16(67, as_i16(self.is_in_paperspace)));
         }
 
-        pairs.push(CodePair::new_string(8, &self.layer));
+        pairs.push(CodePair::new_string(
+            8,
+            drawing
+                .layer_name(&self.layer)
+                .expect("block layer should resolve during save"),
+        ));
         if version >= AcadVersion::R13 {
             pairs.push(CodePair::new_str(100, "AcDbBlockBegin"));
         }
@@ -244,7 +252,7 @@ impl Block {
         }
 
         for e in &self.entities {
-            e.add_code_pairs(pairs, version, write_handles);
+            e.add_code_pairs(pairs, version, write_handles, drawing);
         }
 
         pairs.push(CodePair::new_str(0, "ENDBLK"));
@@ -270,7 +278,12 @@ impl Block {
             pairs.push(CodePair::new_i16(67, as_i16(self.is_in_paperspace)));
         }
 
-        pairs.push(CodePair::new_string(8, &self.layer));
+        pairs.push(CodePair::new_string(
+            8,
+            drawing
+                .layer_name(&self.layer)
+                .expect("block layer should resolve during save"),
+        ));
         if version >= AcadVersion::R13 {
             pairs.push(CodePair::new_str(100, "AcDbBlockEnd"));
         }
@@ -330,9 +343,9 @@ mod tests {
 
     fn assert_block_contains(block: Block, version: AcadVersion, expected: Vec<CodePair>) {
         let mut drawing = Drawing::new();
-        let block = drawing.add_block(block);
+        let block = drawing.add_block(block).clone();
         let mut pairs = Vec::new();
-        block.add_code_pairs(&mut pairs, version, true);
+        block.add_code_pairs(&mut pairs, version, true, &drawing);
         assert_vec_contains(&pairs, &expected);
     }
 
@@ -345,6 +358,20 @@ mod tests {
     #[test]
     fn read_empty_block() {
         let _block = read_single_block(vec![]);
+    }
+
+    #[test]
+    fn block_layer_is_canonicalized_to_layer_id() {
+        let mut drawing = Drawing::new();
+        drawing.add_block(Block {
+            layer: LayerId::named("block-layer"),
+            ..Default::default()
+        });
+
+        let block = drawing.blocks().next().unwrap();
+        let layer_id = drawing.layer_id("block-layer").unwrap();
+        assert_eq!(layer_id, block.layer);
+        assert_eq!(Some("block-layer"), drawing.layer_name(&block.layer));
     }
 
     #[test]
