@@ -137,6 +137,7 @@ fn bench_load_from_memory_group(c: &mut Criterion, group_name: &str, parse_x_dat
                             bytes,
                             LoadOptions {
                                 parse_x_data,
+                                parse_arbitrary_text: false,
                                 parallelize_code_pair_parsing: true,
                             },
                         )

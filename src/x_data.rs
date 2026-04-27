@@ -364,6 +364,7 @@ EOF
             &mut bytes,
             LoadOptions {
                 parse_x_data: false,
+                parse_arbitrary_text: true,
                 parallelize_code_pair_parsing: true,
             },
         )

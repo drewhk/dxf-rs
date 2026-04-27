@@ -37,6 +37,7 @@ fn main() {
             bytes.clone(),
             LoadOptions {
                 parse_x_data: false,
+                parse_arbitrary_text: false,
                 parallelize_code_pair_parsing: true,
             },
         )

@@ -2,41 +2,31 @@ use crate::code_pair_iter::TextCodePairIter;
 use crate::dxf_result::DxfResult;
 use crate::CodePair;
 
-pub(crate) struct GenericCodePairPutBack<I> {
+/// Parser-facing cursor with a small explicit put-back stack.
+///
+/// This is intentionally not modeled as a generic iterator adapter anymore.
+/// The DXF reader relies on parser control operations (`put_back`,
+/// `read_as_utf8`) that fit a tokenizer/parser cursor better than an
+/// arbitrary iterator wrapper.
+pub(crate) struct CodePairPutBack {
     top: Vec<DxfResult<CodePair>>,
-    iter: I,
+    iter: TextCodePairIter,
 }
 
-pub(crate) type CodePairPutBack = GenericCodePairPutBack<TextCodePairIter>;
-
-impl GenericCodePairPutBack<TextCodePairIter> {
+impl CodePairPutBack {
     pub fn from_code_pair_iter(iter: TextCodePairIter) -> Self {
-        GenericCodePairPutBack { top: vec![], iter }
+        CodePairPutBack { top: vec![], iter }
     }
-}
 
-impl<I> GenericCodePairPutBack<I>
-where
-    I: Iterator<Item = DxfResult<CodePair>>,
-{
     pub fn put_back(&mut self, item: DxfResult<CodePair>) {
         self.top.push(item);
     }
-}
 
-impl GenericCodePairPutBack<TextCodePairIter> {
     pub fn read_as_utf8(&mut self) {
         self.iter.read_as_utf8()
     }
-}
 
-impl<I> Iterator for GenericCodePairPutBack<I>
-where
-    I: Iterator<Item = DxfResult<CodePair>>,
-{
-    type Item = DxfResult<CodePair>;
-
-    fn next(&mut self) -> Option<DxfResult<CodePair>> {
+    pub fn next(&mut self) -> Option<DxfResult<CodePair>> {
         if self.top.is_empty() {
             loop {
                 let pair = self.iter.next();

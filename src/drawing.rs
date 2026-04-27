@@ -40,6 +40,7 @@ pub(crate) const AUTO_REPLACE_HANDLE: Handle = Handle(0xFFFF_FFFF_FFFF_FFFF);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoadOptions {
     pub parse_x_data: bool,
+    pub parse_arbitrary_text: bool,
     pub parallelize_code_pair_parsing: bool,
 }
 
@@ -47,6 +48,7 @@ impl Default for LoadOptions {
     fn default() -> Self {
         Self {
             parse_x_data: true,
+            parse_arbitrary_text: true,
             parallelize_code_pair_parsing: true,
         }
     }
@@ -155,19 +157,22 @@ impl Drawing {
         T: Read + ?Sized,
     {
         let first_line = read_line(reader, true, encoding)?;
-        crate::x_data::with_xdata_parsing_enabled(options.parse_x_data, || match &*first_line {
-            "AutoCAD DXB 1.0" => {
-                let mut reader = DxbReader::new(reader);
-                reader.load()
-            }
-            _ => {
-                let iter = new_code_pair_iter_from_reader(
-                    reader,
-                    encoding,
-                    first_line,
-                    options.parallelize_code_pair_parsing,
-                )?;
-                Drawing::load_from_iter(iter)
+        crate::x_data::with_xdata_parsing_enabled(options.parse_x_data, || {
+            match &*first_line {
+                "AutoCAD DXB 1.0" => {
+                    let mut reader = DxbReader::new(reader);
+                    reader.load()
+                }
+                _ => {
+                    let iter = new_code_pair_iter_from_reader(
+                        reader,
+                        encoding,
+                        first_line,
+                        options.parse_arbitrary_text,
+                        options.parallelize_code_pair_parsing,
+                    )?;
+                    Drawing::load_from_iter(iter)
+                }
             }
         })
     }
@@ -204,23 +209,26 @@ impl Drawing {
         let start_pos = cursor.position() as usize;
         crate::x_data::with_xdata_parsing_enabled(
             options.parse_x_data,
-            move || match &*first_line {
-                "AutoCAD DXB 1.0" => {
-                    let mut cursor = Cursor::new(bytes);
-                    cursor.set_position(start_pos as u64);
-                    let mut reader = DxbReader::new(&mut cursor);
-                    reader.load()
-                }
-                _ => {
-                    let iter = TextCodePairIter::new(
-                        bytes,
-                        start_pos,
-                        encoding,
-                        first_line,
-                        1,
-                        options.parallelize_code_pair_parsing,
-                    );
-                    Drawing::load_from_iter(iter)
+            move || {
+                match &*first_line {
+                    "AutoCAD DXB 1.0" => {
+                        let mut cursor = Cursor::new(bytes);
+                        cursor.set_position(start_pos as u64);
+                        let mut reader = DxbReader::new(&mut cursor);
+                        reader.load()
+                    }
+                    _ => {
+                        let iter = TextCodePairIter::new(
+                            bytes,
+                            start_pos,
+                            encoding,
+                            first_line,
+                            1,
+                            options.parse_arbitrary_text,
+                            options.parallelize_code_pair_parsing,
+                        );
+                        Drawing::load_from_iter(iter)
+                    }
                 }
             },
         )

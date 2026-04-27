@@ -4,7 +4,7 @@ use std::hint::black_box;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use dxf::Drawing;
+use dxf::{Drawing, LoadOptions};
 
 fn main() {
     let args = env::args_os()
@@ -33,7 +33,15 @@ fn main() {
     let start = Instant::now();
     for i in 0..iterations {
         let iter_start = Instant::now();
-        let drawing = Drawing::load_from_bytes(bytes.clone()).expect("failed to load DXF");
+        let drawing = Drawing::load_from_bytes_with_options(
+            bytes.clone(),
+            LoadOptions {
+                parse_x_data: true,
+                parse_arbitrary_text: false,
+                parallelize_code_pair_parsing: true,
+            },
+        )
+        .expect("failed to load DXF");
         let entity_count = drawing.entities().count();
         black_box(drawing);
         println!(

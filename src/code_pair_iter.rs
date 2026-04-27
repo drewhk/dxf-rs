@@ -150,6 +150,7 @@ fn next_line_range_in_bytes(bytes: &[u8], pos: &mut usize) -> Option<(usize, usi
 fn parse_code_pair_from_ranges(
     bytes: &[u8],
     string_encoding: &'static Encoding,
+    parse_arbitrary_text: bool,
     task: CodePairTask,
 ) -> DxfResult<CodePair> {
     let code_line_bytes = trim_ascii_whitespace(&bytes[task.code_start..task.code_end]);
@@ -163,6 +164,7 @@ fn parse_code_pair_from_ranges(
         task.code_offset,
         task.code_offset + 1,
         string_encoding,
+        parse_arbitrary_text,
     )
 }
 
@@ -172,6 +174,7 @@ fn parse_code_pair_from_value_bytes(
     code_offset: usize,
     value_offset: usize,
     string_encoding: &'static Encoding,
+    parse_arbitrary_text: bool,
 ) -> DxfResult<CodePair> {
     let expected_type =
         ExpectedType::new(code).ok_or(DxfError::UnexpectedEnumValue(value_offset))?;
@@ -186,6 +189,13 @@ fn parse_code_pair_from_value_bytes(
         ExpectedType::Short => CodePairValue::Short(parse_i16_bytes(line_buffer, value_offset)?),
         ExpectedType::Double => CodePairValue::Double(parse_f64_bytes(line_buffer, value_offset)?),
         ExpectedType::Str => {
+            if (300..=309).contains(&code) && !parse_arbitrary_text {
+                return Ok(CodePair::new(
+                    code,
+                    CodePairValue::Str(String::new()),
+                    code_offset,
+                ));
+            }
             let raw_value_bytes = line_buffer.strip_suffix(b"\r").unwrap_or(line_buffer);
             let mut ascii_only = true;
             let mut ascii_plain = true;
@@ -278,73 +288,71 @@ pub(crate) struct TextCodePairIter {
     first_line: String,
     read_first_line: bool,
     offset: usize,
+    parse_arbitrary_text: bool,
     parallel_transition: ParallelTransition,
 }
 
 impl Iterator for TextCodePairIter {
     type Item = DxfResult<CodePair>;
     fn next(&mut self) -> Option<DxfResult<CodePair>> {
-        loop {
-            if let ParallelTransition::Active(iter) = &mut self.parallel_transition {
-                return iter.next();
-            }
-
-            let pair = self.read_code_pair()?;
-            let pair = match pair {
-                Ok(pair) => pair,
-                Err(err) => return Some(Err(err)),
-            };
-
-            let mut activate_parallel = false;
-            match self.parallel_transition {
-                ParallelTransition::Disabled => (),
-                ParallelTransition::ExpectFirstSection => {
-                    if pair.code == 0 {
-                        match pair.assert_str() {
-                            Ok("SECTION") => {
-                                self.parallel_transition =
-                                    ParallelTransition::ExpectFirstSectionName;
-                            }
-                            Ok(_) => self.parallel_transition = ParallelTransition::Disabled,
-                            Err(err) => return Some(Err(err)),
-                        }
-                    } else {
-                        self.parallel_transition = ParallelTransition::Disabled;
-                    }
-                }
-                ParallelTransition::ExpectFirstSectionName => {
-                    if pair.code != 2 {
-                        self.parallel_transition = ParallelTransition::Disabled;
-                    } else {
-                        match pair.assert_str() {
-                            Ok("HEADER") => {
-                                self.parallel_transition = ParallelTransition::InHeader;
-                            }
-                            Ok(_) => activate_parallel = true,
-                            Err(err) => return Some(Err(err)),
-                        }
-                    }
-                }
-                ParallelTransition::InHeader => {
-                    if pair.code == 0 {
-                        match pair.assert_str() {
-                            Ok("ENDSEC") => activate_parallel = true,
-                            Ok(_) => (),
-                            Err(err) => return Some(Err(err)),
-                        }
-                    }
-                }
-                ParallelTransition::Active(_) => unreachable!(),
-            }
-
-            if activate_parallel {
-                if let Err(err) = self.activate_parallel_mode() {
-                    return Some(Err(err));
-                }
-            }
-
-            return Some(Ok(pair));
+        if let ParallelTransition::Active(iter) = &mut self.parallel_transition {
+            return iter.next();
         }
+
+        let pair = self.read_code_pair()?;
+        let pair = match pair {
+            Ok(pair) => pair,
+            Err(err) => return Some(Err(err)),
+        };
+
+        let mut activate_parallel = false;
+        match self.parallel_transition {
+            ParallelTransition::Disabled => (),
+            ParallelTransition::ExpectFirstSection => {
+                if pair.code == 0 {
+                    match pair.assert_str() {
+                        Ok("SECTION") => {
+                            self.parallel_transition = ParallelTransition::ExpectFirstSectionName;
+                        }
+                        Ok(_) => self.parallel_transition = ParallelTransition::Disabled,
+                        Err(err) => return Some(Err(err)),
+                    }
+                } else {
+                    self.parallel_transition = ParallelTransition::Disabled;
+                }
+            }
+            ParallelTransition::ExpectFirstSectionName => {
+                if pair.code != 2 {
+                    self.parallel_transition = ParallelTransition::Disabled;
+                } else {
+                    match pair.assert_str() {
+                        Ok("HEADER") => {
+                            self.parallel_transition = ParallelTransition::InHeader;
+                        }
+                        Ok(_) => activate_parallel = true,
+                        Err(err) => return Some(Err(err)),
+                    }
+                }
+            }
+            ParallelTransition::InHeader => {
+                if pair.code == 0 {
+                    match pair.assert_str() {
+                        Ok("ENDSEC") => activate_parallel = true,
+                        Ok(_) => (),
+                        Err(err) => return Some(Err(err)),
+                    }
+                }
+            }
+            ParallelTransition::Active(_) => unreachable!(),
+        }
+
+        if activate_parallel {
+            if let Err(err) = self.activate_parallel_mode() {
+                return Some(Err(err));
+            }
+        }
+
+        Some(Ok(pair))
     }
 }
 
@@ -355,6 +363,7 @@ impl TextCodePairIter {
         string_encoding: &'static Encoding,
         first_line: String,
         offset: usize,
+        parse_arbitrary_text: bool,
         parallelize_after_header: bool,
     ) -> Self {
         TextCodePairIter {
@@ -364,6 +373,7 @@ impl TextCodePairIter {
             first_line,
             read_first_line: false,
             offset,
+            parse_arbitrary_text,
             parallel_transition: if parallelize_after_header {
                 ParallelTransition::ExpectFirstSection
             } else {
@@ -385,6 +395,7 @@ impl TextCodePairIter {
             self.pos,
             self.string_encoding,
             next_code_offset,
+            self.parse_arbitrary_text,
         );
         self.parallel_transition = ParallelTransition::Active(DirectCodePairIter::new(pairs));
         self.pos = self.bytes.len();
@@ -412,10 +423,7 @@ impl TextCodePairIter {
         if self.read_first_line {
             self.offset += 1;
             let code_offset = self.offset;
-            let (start, end) = match self.next_line_range() {
-                Some(range) => range,
-                None => return None,
-            };
+            let (start, end) = self.next_line_range()?;
             let code_line_bytes = &self.bytes[start..end];
             let code_line_bytes = trim_ascii_whitespace(code_line_bytes);
             if code_line_bytes.is_empty() {
@@ -423,7 +431,7 @@ impl TextCodePairIter {
                 return None;
             }
             let code = try_into_option!(parse_i32_bytes(code_line_bytes, code_offset));
-            return self.read_value_code_pair(code, code_offset);
+            self.read_value_code_pair(code, code_offset)
         } else {
             self.read_first_line = true;
 
@@ -436,7 +444,7 @@ impl TextCodePairIter {
             }
             let code_offset = self.offset;
             let code = try_into_option!(parse_i32(code_line, code_offset));
-            return self.read_value_code_pair(code, code_offset);
+            self.read_value_code_pair(code, code_offset)
         }
     }
     fn read_value_code_pair(
@@ -459,6 +467,7 @@ impl TextCodePairIter {
             code_offset,
             value_offset,
             string_encoding,
+            self.parse_arbitrary_text,
         ))
     }
 }
@@ -467,6 +476,7 @@ pub(crate) fn new_code_pair_iter_from_reader<T>(
     mut reader: T,
     string_encoding: &'static Encoding,
     first_line: String,
+    parse_arbitrary_text: bool,
     parallelize_after_header: bool,
 ) -> DxfResult<TextCodePairIter>
 where
@@ -483,6 +493,7 @@ where
         string_encoding,
         first_line,
         1,
+        parse_arbitrary_text,
         parallelize_after_header,
     ))
 }
@@ -490,6 +501,7 @@ where
 pub(crate) fn new_code_pair_iter_from_bytes(
     bytes: Vec<u8>,
     string_encoding: &'static Encoding,
+    parse_arbitrary_text: bool,
     parallelize_after_header: bool,
 ) -> DxfResult<TextCodePairIter> {
     let (first_line, start_pos) = {
@@ -506,6 +518,7 @@ pub(crate) fn new_code_pair_iter_from_bytes(
         string_encoding,
         first_line,
         1,
+        parse_arbitrary_text,
         parallelize_after_header,
     ))
 }
@@ -515,6 +528,7 @@ fn parse_remaining_code_pairs_parallel(
     start_pos: usize,
     string_encoding: &'static Encoding,
     next_code_offset: usize,
+    parse_arbitrary_text: bool,
 ) -> Vec<DxfResult<CodePair>> {
     let mut pos = start_pos;
     let mut tasks = Vec::new();
@@ -535,7 +549,7 @@ fn parse_remaining_code_pairs_parallel(
 
     tasks
         .into_par_iter()
-        .map(|task| parse_code_pair_from_ranges(bytes, string_encoding, task))
+        .map(|task| parse_code_pair_from_ranges(bytes, string_encoding, parse_arbitrary_text, task))
         .collect()
 }
 
@@ -548,7 +562,7 @@ where
     T: Read + ?Sized,
 {
     let first_line = read_line(reader, true, encoding)?;
-    let iter = new_code_pair_iter_from_reader(reader, encoding, first_line, false)?;
+    let iter = new_code_pair_iter_from_reader(reader, encoding, first_line, false, false)?;
     let mut summary = CodePairSummary::default();
     for pair in iter {
         summary.update(pair?);
@@ -561,7 +575,7 @@ pub fn parse_code_pairs_from_bytes_with_encoding(
     bytes: Vec<u8>,
     encoding: &'static Encoding,
 ) -> DxfResult<CodePairSummary> {
-    let iter = new_code_pair_iter_from_bytes(bytes, encoding, false)?;
+    let iter = new_code_pair_iter_from_bytes(bytes, encoding, false, false)?;
     let mut summary = CodePairSummary::default();
     for pair in iter {
         summary.update(pair?);
@@ -583,7 +597,7 @@ pub fn parse_code_pairs_from_bytes_parallel_after_header_with_min_len(
     encoding: &'static Encoding,
     min_len: usize,
 ) -> DxfResult<CodePairSummary> {
-    let mut iter = new_code_pair_iter_from_bytes(bytes, encoding, false)?;
+    let mut iter = new_code_pair_iter_from_bytes(bytes, encoding, false, false)?;
     let mut summary = CodePairSummary::default();
     let mut in_header = false;
     let mut consumed_first_section = false;
@@ -628,6 +642,7 @@ pub fn parse_code_pairs_from_bytes_parallel_after_header_with_min_len(
     let mut pos = iter.pos;
     let bytes = iter.bytes;
     let string_encoding = iter.string_encoding;
+    let parse_arbitrary_text = iter.parse_arbitrary_text;
 
     let mut tasks = Vec::new();
     let mut code_offset = next_code_offset;
@@ -648,7 +663,7 @@ pub fn parse_code_pairs_from_bytes_parallel_after_header_with_min_len(
     let results = tasks
         .into_par_iter()
         .with_min_len(min_len)
-        .map(|task| parse_code_pair_from_ranges(&bytes, string_encoding, task))
+        .map(|task| parse_code_pair_from_ranges(&bytes, string_encoding, parse_arbitrary_text, task))
         .collect::<Vec<_>>();
 
     for result in results {
@@ -769,6 +784,7 @@ mod tests {
             first_line: String::from("not-important"),
             read_first_line: true,
             offset: 0,
+            parse_arbitrary_text: true,
             parallel_transition: ParallelTransition::Disabled,
         };
         reader.read_code_pair().unwrap().unwrap()
