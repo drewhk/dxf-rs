@@ -5,11 +5,11 @@ use crate::DxfResult;
 
 use itertools::{put_back, PutBack};
 
-pub(crate) struct EntityIter<'a> {
-    pub iter: &'a mut TextCodePairIter,
+pub(crate) struct EntityIter<'a, 'b> {
+    pub iter: &'a mut TextCodePairIter<'b>,
 }
 
-impl Iterator for EntityIter<'_> {
+impl Iterator for EntityIter<'_, '_> {
     type Item = Entity;
 
     fn next(&mut self) -> Option<Entity> {
@@ -20,7 +20,7 @@ impl Iterator for EntityIter<'_> {
     }
 }
 
-impl EntityIter<'_> {
+impl EntityIter<'_, '_> {
     pub(crate) fn read_entities_into_vec(&mut self, entities: &mut Vec<Entity>) -> DxfResult<()> {
         collect_entities(self, |entity| entities.push(entity))
     }

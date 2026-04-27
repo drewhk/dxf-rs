@@ -1,4 +1,4 @@
-﻿use crate::{CodePair, Drawing, DxfError, DxfResult};
+use crate::{CodePair, Drawing, DxfError, DxfResult};
 
 use crate::code_pair_iter::TextCodePairIter;
 use crate::enums::*;
@@ -114,7 +114,10 @@ impl Default for Class {
 
 // internal visibility only
 impl Class {
-    pub(crate) fn read_classes(drawing: &mut Drawing, iter: &mut TextCodePairIter) -> DxfResult<()> {
+    pub(crate) fn read_classes(
+        drawing: &mut Drawing,
+        iter: &mut TextCodePairIter,
+    ) -> DxfResult<()> {
         loop {
             match iter.next() {
                 Some(Ok(pair)) => {

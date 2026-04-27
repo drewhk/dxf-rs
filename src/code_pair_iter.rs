@@ -288,9 +288,9 @@ pub(crate) struct TextCodePairIterOptions {
 }
 
 /// Returns code pairs as read from text. Handles the common text DXF path over an in-memory buffer.
-pub(crate) struct TextCodePairIter {
+pub(crate) struct TextCodePairIter<'a> {
     top: Vec<DxfResult<CodePair>>,
-    bytes: Vec<u8>,
+    bytes: &'a [u8],
     pos: usize,
     string_encoding: &'static Encoding,
     first_line: String,
@@ -301,7 +301,7 @@ pub(crate) struct TextCodePairIter {
     parallel_transition: ParallelTransition,
 }
 
-impl TextCodePairIter {
+impl<'a> TextCodePairIter<'a> {
     pub(crate) fn next(&mut self) -> Option<DxfResult<CodePair>> {
         if !self.top.is_empty() {
             return Some(self.top.pop().unwrap());
@@ -379,7 +379,7 @@ impl TextCodePairIter {
         Some(Ok(pair))
     }
     pub fn new(
-        bytes: Vec<u8>,
+        bytes: &'a [u8],
         pos: usize,
         string_encoding: &'static Encoding,
         first_line: String,
@@ -419,7 +419,7 @@ impl TextCodePairIter {
             self.offset
         };
         let pairs = parse_remaining_code_pairs_parallel(
-            &self.bytes,
+            self.bytes,
             self.pos,
             self.string_encoding,
             next_code_offset,
@@ -500,45 +500,15 @@ impl TextCodePairIter {
     }
 }
 
-pub(crate) fn new_code_pair_iter_from_reader<T>(
-    mut reader: T,
-    string_encoding: &'static Encoding,
-    first_line: String,
-    parse_x_data: bool,
-    parse_arbitrary_text: bool,
-    parallelize_after_header: bool,
-) -> DxfResult<TextCodePairIter>
-where
-    T: Read,
-{
-    if first_line == "AutoCAD Binary DXF" {
-        return Err(DxfError::InvalidBinaryFile);
-    }
-    let mut bytes = vec![];
-    reader.read_to_end(&mut bytes)?;
-    Ok(TextCodePairIter::new(
-        bytes,
-        0,
-        string_encoding,
-        first_line,
-        1,
-        TextCodePairIterOptions {
-            parse_x_data,
-            parse_arbitrary_text,
-            parallelize_after_header,
-        },
-    ))
-}
-
-pub(crate) fn new_code_pair_iter_from_bytes(
-    bytes: Vec<u8>,
+pub(crate) fn new_code_pair_iter_from_bytes<'a>(
+    bytes: &'a [u8],
     string_encoding: &'static Encoding,
     parse_x_data: bool,
     parse_arbitrary_text: bool,
     parallelize_after_header: bool,
-) -> DxfResult<TextCodePairIter> {
+) -> DxfResult<TextCodePairIter<'a>> {
     let (first_line, start_pos) = {
-        let mut cursor = Cursor::new(bytes.as_slice());
+        let mut cursor = Cursor::new(bytes);
         let first_line = read_line(&mut cursor, true, string_encoding)?;
         (first_line, cursor.position() as usize)
     };
@@ -598,7 +568,20 @@ where
     T: Read + ?Sized,
 {
     let first_line = read_line(reader, true, encoding)?;
-    let mut iter = new_code_pair_iter_from_reader(reader, encoding, first_line, true, false, false)?;
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    let mut iter = TextCodePairIter::new(
+        &bytes,
+        0,
+        encoding,
+        first_line,
+        1,
+        TextCodePairIterOptions {
+            parse_x_data: true,
+            parse_arbitrary_text: false,
+            parallelize_after_header: false,
+        },
+    );
     let mut summary = CodePairSummary::default();
     while let Some(pair) = iter.next() {
         summary.update(pair?);
@@ -611,7 +594,7 @@ pub fn parse_code_pairs_from_bytes_with_encoding(
     bytes: Vec<u8>,
     encoding: &'static Encoding,
 ) -> DxfResult<CodePairSummary> {
-    let mut iter = new_code_pair_iter_from_bytes(bytes, encoding, true, false, false)?;
+    let mut iter = new_code_pair_iter_from_bytes(&bytes, encoding, true, false, false)?;
     let mut summary = CodePairSummary::default();
     while let Some(pair) = iter.next() {
         summary.update(pair?);
@@ -633,7 +616,7 @@ pub fn parse_code_pairs_from_bytes_parallel_after_header_with_min_len(
     encoding: &'static Encoding,
     min_len: usize,
 ) -> DxfResult<CodePairSummary> {
-    let mut iter = new_code_pair_iter_from_bytes(bytes, encoding, true, false, false)?;
+    let mut iter = new_code_pair_iter_from_bytes(&bytes, encoding, true, false, false)?;
     let mut summary = CodePairSummary::default();
     let mut in_header = false;
     let mut consumed_first_section = false;
@@ -682,8 +665,8 @@ pub fn parse_code_pairs_from_bytes_parallel_after_header_with_min_len(
 
     let mut tasks = Vec::new();
     let mut code_offset = next_code_offset;
-    while let Some((code_start, code_end)) = next_line_range_in_bytes(&bytes, &mut pos) {
-        let Some((value_start, value_end)) = next_line_range_in_bytes(&bytes, &mut pos) else {
+    while let Some((code_start, code_end)) = next_line_range_in_bytes(bytes, &mut pos) {
+        let Some((value_start, value_end)) = next_line_range_in_bytes(bytes, &mut pos) else {
             return Err(DxfError::UnexpectedEndOfInput);
         };
         tasks.push(CodePairTask {
@@ -699,7 +682,7 @@ pub fn parse_code_pairs_from_bytes_parallel_after_header_with_min_len(
     let results = tasks
         .into_par_iter()
         .with_min_len(min_len)
-        .map(|task| parse_code_pair_from_ranges(&bytes, string_encoding, parse_arbitrary_text, task))
+        .map(|task| parse_code_pair_from_ranges(bytes, string_encoding, parse_arbitrary_text, task))
         .collect::<Vec<_>>();
 
     for result in results {
@@ -815,7 +798,7 @@ mod tests {
     fn read_in_text(data: &str) -> CodePair {
         let mut reader = TextCodePairIter {
             top: Vec::new(),
-            bytes: data.as_bytes().to_vec(),
+            bytes: data.as_bytes(),
             pos: 0,
             string_encoding: encoding_rs::WINDOWS_1252,
             first_line: String::from("not-important"),

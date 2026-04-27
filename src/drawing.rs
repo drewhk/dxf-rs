@@ -20,9 +20,7 @@ use crate::object_iter::ObjectIter;
 use crate::block::Block;
 use crate::class::Class;
 
-use crate::code_pair_iter::{
-    new_code_pair_iter_from_reader, TextCodePairIter, TextCodePairIterOptions,
-};
+use crate::code_pair_iter::{TextCodePairIter, TextCodePairIterOptions};
 use crate::code_pair_writer::CodePairWriter;
 
 use crate::thumbnail;
@@ -159,19 +157,26 @@ impl Drawing {
     {
         let first_line = read_line(reader, true, encoding)?;
         match &*first_line {
+            "AutoCAD Binary DXF" => Err(DxfError::InvalidBinaryFile),
             "AutoCAD DXB 1.0" => {
                 let mut reader = DxbReader::new(reader);
                 reader.load()
             }
             _ => {
-                let iter = new_code_pair_iter_from_reader(
-                    reader,
+                let mut bytes = Vec::new();
+                reader.read_to_end(&mut bytes)?;
+                let iter = TextCodePairIter::new(
+                    &bytes,
+                    0,
                     encoding,
                     first_line,
-                    options.parse_x_data,
-                    options.parse_arbitrary_text,
-                    options.parallelize_code_pair_parsing,
-                )?;
+                    1,
+                    TextCodePairIterOptions {
+                        parse_x_data: options.parse_x_data,
+                        parse_arbitrary_text: options.parse_arbitrary_text,
+                        parallelize_after_header: options.parallelize_code_pair_parsing,
+                    },
+                );
                 Drawing::load_from_iter(iter)
             }
         }
@@ -208,6 +213,7 @@ impl Drawing {
         let first_line = read_line(&mut cursor, true, encoding)?;
         let start_pos = cursor.position() as usize;
         match &*first_line {
+            "AutoCAD Binary DXF" => Err(DxfError::InvalidBinaryFile),
             "AutoCAD DXB 1.0" => {
                 let mut cursor = Cursor::new(bytes);
                 cursor.set_position(start_pos as u64);
@@ -216,17 +222,17 @@ impl Drawing {
             }
             _ => {
                 let iter = TextCodePairIter::new(
-                    bytes,
+                    &bytes,
                     start_pos,
-                        encoding,
-                        first_line,
-                        1,
-                        TextCodePairIterOptions {
-                            parse_x_data: options.parse_x_data,
-                            parse_arbitrary_text: options.parse_arbitrary_text,
-                            parallelize_after_header: options.parallelize_code_pair_parsing,
-                        },
-                    );
+                    encoding,
+                    first_line,
+                    1,
+                    TextCodePairIterOptions {
+                        parse_x_data: options.parse_x_data,
+                        parse_arbitrary_text: options.parse_arbitrary_text,
+                        parallelize_after_header: options.parallelize_code_pair_parsing,
+                    },
+                );
                 Drawing::load_from_iter(iter)
             }
         }

@@ -1,4 +1,4 @@
-﻿use crate::code_pair_iter::TextCodePairIter;
+use crate::code_pair_iter::TextCodePairIter;
 
 use crate::{CodePair, DxfError, DxfResult};
 
@@ -8,7 +8,9 @@ const IMAGE_DATA_OFFSET_OFFSET: usize = 10;
 
 const BITMAP_HEADER_PALETTE_COUNT_OFFSET: usize = 32;
 
-pub(crate) fn read_thumbnail(iter: &mut TextCodePairIter) -> DxfResult<Option<image::DynamicImage>> {
+pub(crate) fn read_thumbnail(
+    iter: &mut TextCodePairIter,
+) -> DxfResult<Option<image::DynamicImage>> {
     match read_thumbnail_bytes_from_code_pairs(iter)? {
         Some(mut data) => {
             if update_thumbnail_data_offset_in_situ(&mut data)? {
