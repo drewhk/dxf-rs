@@ -157,24 +157,22 @@ impl Drawing {
         T: Read + ?Sized,
     {
         let first_line = read_line(reader, true, encoding)?;
-        crate::x_data::with_xdata_parsing_enabled(options.parse_x_data, || {
-            match &*first_line {
-                "AutoCAD DXB 1.0" => {
-                    let mut reader = DxbReader::new(reader);
-                    reader.load()
-                }
-                _ => {
-                    let iter = new_code_pair_iter_from_reader(
-                        reader,
-                        encoding,
-                        first_line,
-                        options.parse_arbitrary_text,
-                        options.parallelize_code_pair_parsing,
-                    )?;
-                    Drawing::load_from_iter(iter)
-                }
+        match &*first_line {
+            "AutoCAD DXB 1.0" => {
+                let mut reader = DxbReader::new(reader);
+                reader.load()
             }
-        })
+            _ => {
+                let iter = new_code_pair_iter_from_reader(
+                    reader,
+                    encoding,
+                    first_line,
+                    options.parse_arbitrary_text,
+                    options.parallelize_code_pair_parsing,
+                )?;
+                Drawing::load_from_iter(iter, options.parse_x_data)
+            }
+        }
     }
     /// Loads a `Drawing` from an owned byte buffer using the default text encoding.
     pub fn load_from_bytes(bytes: Vec<u8>) -> DxfResult<Drawing> {
@@ -207,37 +205,32 @@ impl Drawing {
         let mut cursor = Cursor::new(bytes.as_slice());
         let first_line = read_line(&mut cursor, true, encoding)?;
         let start_pos = cursor.position() as usize;
-        crate::x_data::with_xdata_parsing_enabled(
-            options.parse_x_data,
-            move || {
-                match &*first_line {
-                    "AutoCAD DXB 1.0" => {
-                        let mut cursor = Cursor::new(bytes);
-                        cursor.set_position(start_pos as u64);
-                        let mut reader = DxbReader::new(&mut cursor);
-                        reader.load()
-                    }
-                    _ => {
-                        let iter = TextCodePairIter::new(
-                            bytes,
-                            start_pos,
-                            encoding,
-                            first_line,
-                            1,
-                            options.parse_arbitrary_text,
-                            options.parallelize_code_pair_parsing,
-                        );
-                        Drawing::load_from_iter(iter)
-                    }
-                }
-            },
-        )
+        match &*first_line {
+            "AutoCAD DXB 1.0" => {
+                let mut cursor = Cursor::new(bytes);
+                cursor.set_position(start_pos as u64);
+                let mut reader = DxbReader::new(&mut cursor);
+                reader.load()
+            }
+            _ => {
+                let iter = TextCodePairIter::new(
+                    bytes,
+                    start_pos,
+                    encoding,
+                    first_line,
+                    1,
+                    options.parse_arbitrary_text,
+                    options.parallelize_code_pair_parsing,
+                );
+                Drawing::load_from_iter(iter, options.parse_x_data)
+            }
+        }
     }
     /// Loads a `Drawing` from the specified text DXF iterator.
-    pub(crate) fn load_from_iter(iter: TextCodePairIter) -> DxfResult<Drawing> {
+    pub(crate) fn load_from_iter(iter: TextCodePairIter, parse_x_data: bool) -> DxfResult<Drawing> {
         let mut drawing = Drawing::new();
         drawing.clear();
-        let mut iter = CodePairPutBack::from_code_pair_iter(iter);
+        let mut iter = CodePairPutBack::from_code_pair_iter(iter, parse_x_data);
         Drawing::read_sections(&mut drawing, &mut iter)?;
         match iter.next() {
             Some(Ok(pair)) if pair.code == 0 && pair.assert_str()? == "EOF" => Ok(drawing),

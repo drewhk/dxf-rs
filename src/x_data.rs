@@ -3,7 +3,6 @@ use crate::{CodePair, DxfError, DxfResult, Handle, Point, Vector};
 use crate::code_pair_put_back::CodePairPutBack;
 use crate::enums::AcadVersion;
 use crate::helper_functions::*;
-use std::cell::Cell;
 
 pub(crate) const XDATA_APPLICATIONNAME: i32 = 1001;
 const XDATA_STRING: i32 = 1000;
@@ -20,23 +19,6 @@ const XDATA_DISTANCE: i32 = 1041;
 const XDATA_SCALEFACTOR: i32 = 1042;
 const XDATA_INTEGER: i32 = 1070;
 const XDATA_LONG: i32 = 1071;
-
-thread_local! {
-    static PARSE_XDATA: Cell<bool> = const { Cell::new(true) };
-}
-
-pub(crate) fn with_xdata_parsing_enabled<T>(enabled: bool, f: impl FnOnce() -> T) -> T {
-    PARSE_XDATA.with(|parse_xdata| {
-        let previous = parse_xdata.replace(enabled);
-        let result = f();
-        parse_xdata.set(previous);
-        result
-    })
-}
-
-fn parse_xdata_enabled() -> bool {
-    PARSE_XDATA.with(Cell::get)
-}
 
 /// Represents an application name and a collection of extended data.
 #[derive(Clone, Debug)]
@@ -73,7 +55,7 @@ impl XData {
             application_name: application_name.to_string(),
             items: vec![],
         };
-        let skip_items = !parse_xdata_enabled();
+        let skip_items = !iter.parse_x_data();
         loop {
             let pair = match iter.next() {
                 Some(Ok(pair @ CodePair { code: 0, .. })) => {
