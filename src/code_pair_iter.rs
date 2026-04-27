@@ -280,26 +280,50 @@ enum ParallelTransition {
     Active(DirectCodePairIter),
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct TextCodePairIterOptions {
+    pub parse_x_data: bool,
+    pub parse_arbitrary_text: bool,
+    pub parallelize_after_header: bool,
+}
+
 /// Returns code pairs as read from text. Handles the common text DXF path over an in-memory buffer.
 pub(crate) struct TextCodePairIter {
+    top: Vec<DxfResult<CodePair>>,
     bytes: Vec<u8>,
     pos: usize,
     string_encoding: &'static Encoding,
     first_line: String,
     read_first_line: bool,
     offset: usize,
+    parse_x_data: bool,
     parse_arbitrary_text: bool,
     parallel_transition: ParallelTransition,
 }
 
-impl Iterator for TextCodePairIter {
-    type Item = DxfResult<CodePair>;
-    fn next(&mut self) -> Option<DxfResult<CodePair>> {
-        if let ParallelTransition::Active(iter) = &mut self.parallel_transition {
-            return iter.next();
+impl TextCodePairIter {
+    pub(crate) fn next(&mut self) -> Option<DxfResult<CodePair>> {
+        if !self.top.is_empty() {
+            return Some(self.top.pop().unwrap());
         }
 
-        let pair = self.read_code_pair()?;
+        if let ParallelTransition::Active(iter) = &mut self.parallel_transition {
+            loop {
+                let pair = iter.next();
+                match pair {
+                    Some(Ok(CodePair { code: 999, .. })) => (),
+                    _ => return pair,
+                }
+            }
+        }
+
+        let pair = loop {
+            let pair = self.read_code_pair()?;
+            match pair {
+                Ok(CodePair { code: 999, .. }) => (),
+                _ => break pair,
+            }
+        };
         let pair = match pair {
             Ok(pair) => pair,
             Err(err) => return Some(Err(err)),
@@ -354,27 +378,25 @@ impl Iterator for TextCodePairIter {
 
         Some(Ok(pair))
     }
-}
-
-impl TextCodePairIter {
     pub fn new(
         bytes: Vec<u8>,
         pos: usize,
         string_encoding: &'static Encoding,
         first_line: String,
         offset: usize,
-        parse_arbitrary_text: bool,
-        parallelize_after_header: bool,
+        options: TextCodePairIterOptions,
     ) -> Self {
         TextCodePairIter {
+            top: Vec::new(),
             bytes,
             pos,
             string_encoding,
             first_line,
             read_first_line: false,
             offset,
-            parse_arbitrary_text,
-            parallel_transition: if parallelize_after_header {
+            parse_x_data: options.parse_x_data,
+            parse_arbitrary_text: options.parse_arbitrary_text,
+            parallel_transition: if options.parallelize_after_header {
                 ParallelTransition::ExpectFirstSection
             } else {
                 ParallelTransition::Disabled
@@ -383,6 +405,12 @@ impl TextCodePairIter {
     }
     pub fn read_as_utf8(&mut self) {
         self.string_encoding = encoding_rs::UTF_8;
+    }
+    pub fn put_back(&mut self, item: DxfResult<CodePair>) {
+        self.top.push(item);
+    }
+    pub fn parse_x_data(&self) -> bool {
+        self.parse_x_data
     }
     fn activate_parallel_mode(&mut self) -> DxfResult<()> {
         let next_code_offset = if self.read_first_line {
@@ -476,6 +504,7 @@ pub(crate) fn new_code_pair_iter_from_reader<T>(
     mut reader: T,
     string_encoding: &'static Encoding,
     first_line: String,
+    parse_x_data: bool,
     parse_arbitrary_text: bool,
     parallelize_after_header: bool,
 ) -> DxfResult<TextCodePairIter>
@@ -493,14 +522,18 @@ where
         string_encoding,
         first_line,
         1,
-        parse_arbitrary_text,
-        parallelize_after_header,
+        TextCodePairIterOptions {
+            parse_x_data,
+            parse_arbitrary_text,
+            parallelize_after_header,
+        },
     ))
 }
 
 pub(crate) fn new_code_pair_iter_from_bytes(
     bytes: Vec<u8>,
     string_encoding: &'static Encoding,
+    parse_x_data: bool,
     parse_arbitrary_text: bool,
     parallelize_after_header: bool,
 ) -> DxfResult<TextCodePairIter> {
@@ -518,8 +551,11 @@ pub(crate) fn new_code_pair_iter_from_bytes(
         string_encoding,
         first_line,
         1,
-        parse_arbitrary_text,
-        parallelize_after_header,
+        TextCodePairIterOptions {
+            parse_x_data,
+            parse_arbitrary_text,
+            parallelize_after_header,
+        },
     ))
 }
 
@@ -562,9 +598,9 @@ where
     T: Read + ?Sized,
 {
     let first_line = read_line(reader, true, encoding)?;
-    let iter = new_code_pair_iter_from_reader(reader, encoding, first_line, false, false)?;
+    let mut iter = new_code_pair_iter_from_reader(reader, encoding, first_line, true, false, false)?;
     let mut summary = CodePairSummary::default();
-    for pair in iter {
+    while let Some(pair) = iter.next() {
         summary.update(pair?);
     }
     Ok(summary)
@@ -575,9 +611,9 @@ pub fn parse_code_pairs_from_bytes_with_encoding(
     bytes: Vec<u8>,
     encoding: &'static Encoding,
 ) -> DxfResult<CodePairSummary> {
-    let iter = new_code_pair_iter_from_bytes(bytes, encoding, false, false)?;
+    let mut iter = new_code_pair_iter_from_bytes(bytes, encoding, true, false, false)?;
     let mut summary = CodePairSummary::default();
-    for pair in iter {
+    while let Some(pair) = iter.next() {
         summary.update(pair?);
     }
     Ok(summary)
@@ -597,7 +633,7 @@ pub fn parse_code_pairs_from_bytes_parallel_after_header_with_min_len(
     encoding: &'static Encoding,
     min_len: usize,
 ) -> DxfResult<CodePairSummary> {
-    let mut iter = new_code_pair_iter_from_bytes(bytes, encoding, false, false)?;
+    let mut iter = new_code_pair_iter_from_bytes(bytes, encoding, true, false, false)?;
     let mut summary = CodePairSummary::default();
     let mut in_header = false;
     let mut consumed_first_section = false;
@@ -778,12 +814,14 @@ mod tests {
 
     fn read_in_text(data: &str) -> CodePair {
         let mut reader = TextCodePairIter {
+            top: Vec::new(),
             bytes: data.as_bytes().to_vec(),
             pos: 0,
             string_encoding: encoding_rs::WINDOWS_1252,
             first_line: String::from("not-important"),
             read_first_line: true,
             offset: 0,
+            parse_x_data: true,
             parse_arbitrary_text: true,
             parallel_transition: ParallelTransition::Disabled,
         };

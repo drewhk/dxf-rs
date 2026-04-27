@@ -1,6 +1,6 @@
-use crate::{CodePair, Color, DxfResult};
+﻿use crate::{CodePair, Color, DxfResult};
 
-use crate::code_pair_put_back::CodePairPutBack;
+use crate::code_pair_iter::TextCodePairIter;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SectionGeometrySettings {
@@ -47,7 +47,7 @@ impl Default for SectionGeometrySettings {
 
 // internal visibility only
 impl SectionGeometrySettings {
-    pub(crate) fn read(iter: &mut CodePairPutBack) -> DxfResult<Option<SectionGeometrySettings>> {
+    pub(crate) fn read(iter: &mut TextCodePairIter) -> DxfResult<Option<SectionGeometrySettings>> {
         // check the first pair; only code 90 can start one of these
         match iter.next() {
             Some(Ok(pair @ CodePair { code: 90, .. })) => {

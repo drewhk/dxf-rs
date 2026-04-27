@@ -1,6 +1,6 @@
-// other implementation is in `generated/header.rs`
+﻿// other implementation is in `generated/header.rs`
 
-use crate::code_pair_put_back::CodePairPutBack;
+use crate::code_pair_iter::TextCodePairIter;
 use crate::enums::*;
 use crate::helper_functions::*;
 use crate::{CodePair, DxfError, DxfResult};
@@ -18,7 +18,7 @@ impl Header {
         default_if_empty(&mut self.dimension_style_name, "STANDARD");
         default_if_empty(&mut self.file_name, ".");
     }
-    pub(crate) fn read(iter: &mut CodePairPutBack) -> DxfResult<Header> {
+    pub(crate) fn read(iter: &mut TextCodePairIter) -> DxfResult<Header> {
         let mut header = Header::default();
         loop {
             match iter.next() {

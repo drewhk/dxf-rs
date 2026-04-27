@@ -1,4 +1,4 @@
-// other implementation is in `generated/objects.rs`
+﻿// other implementation is in `generated/objects.rs`
 
 use enum_primitive::FromPrimitive;
 use itertools::Itertools;
@@ -11,7 +11,7 @@ use crate::{
     TableCellStyle, TransformationMatrix,
 };
 
-use crate::code_pair_put_back::CodePairPutBack;
+use crate::code_pair_iter::TextCodePairIter;
 use crate::enums::*;
 use crate::helper_functions::*;
 use crate::objects::*;
@@ -91,7 +91,7 @@ impl Object {
         self.common.normalize();
         // no object-specific values to set
     }
-    pub(crate) fn read(iter: &mut CodePairPutBack) -> DxfResult<Option<Object>> {
+    pub(crate) fn read(iter: &mut TextCodePairIter) -> DxfResult<Option<Object>> {
         loop {
             match iter.next() {
                 // first code pair must be 0/object-type
@@ -153,7 +153,7 @@ impl Object {
             }
         }
     }
-    fn apply_code_pair(&mut self, pair: &CodePair, iter: &mut CodePairPutBack) -> DxfResult<()> {
+    fn apply_code_pair(&mut self, pair: &CodePair, iter: &mut TextCodePairIter) -> DxfResult<()> {
         if !self.specific.try_apply_code_pair(pair)? {
             self.common.apply_individual_pair(pair, iter)?;
         }
@@ -267,7 +267,7 @@ impl Object {
 
         Ok(())
     }
-    fn apply_custom_reader(&mut self, iter: &mut CodePairPutBack) -> DxfResult<bool> {
+    fn apply_custom_reader(&mut self, iter: &mut TextCodePairIter) -> DxfResult<bool> {
         match self.specific {
             ObjectType::DataTable(ref mut data) => {
                 Object::apply_custom_reader_datatable(&mut self.common, data, iter)
@@ -314,7 +314,7 @@ impl Object {
     fn apply_custom_reader_datatable(
         common: &mut ObjectCommon,
         data: &mut DataTable,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut read_column_count = false;
         let mut read_row_count = false;
@@ -443,7 +443,7 @@ impl Object {
     fn apply_custom_reader_dictionary(
         common: &mut ObjectCommon,
         dict: &mut Dictionary,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut last_entry_name = String::new();
         loop {
@@ -476,7 +476,7 @@ impl Object {
     fn apply_custom_reader_dictionarywithdefault(
         common: &mut ObjectCommon,
         dict: &mut DictionaryWithDefault,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut last_entry_name = String::new();
         loop {
@@ -509,7 +509,7 @@ impl Object {
     fn apply_custom_reader_layout(
         common: &mut ObjectCommon,
         layout: &mut Layout,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut is_reading_plot_settings = true;
         loop {
@@ -627,7 +627,7 @@ impl Object {
     fn apply_custom_reader_lightlist(
         common: &mut ObjectCommon,
         ll: &mut LightList,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut read_version_number = false;
         loop {
@@ -661,7 +661,7 @@ impl Object {
     fn apply_custom_reader_material(
         common: &mut ObjectCommon,
         mat: &mut Material,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut read_diffuse_map_file_name = false;
         let mut is_reading_normal = false;
@@ -1072,7 +1072,7 @@ impl Object {
     fn apply_custom_reader_mlinestyle(
         common: &mut ObjectCommon,
         mline: &mut MLineStyle,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut read_element_count = false;
         loop {
@@ -1121,7 +1121,7 @@ impl Object {
     fn apply_custom_reader_sectionsettings(
         common: &mut ObjectCommon,
         ss: &mut SectionSettings,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         loop {
             let pair = next_pair!(iter);
@@ -1145,7 +1145,7 @@ impl Object {
     fn apply_custom_reader_sortentstable(
         common: &mut ObjectCommon,
         sort: &mut SortentsTable,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut is_ready_for_sort_handles = false;
         loop {
@@ -1179,7 +1179,7 @@ impl Object {
     fn apply_custom_reader_spatialfilter(
         common: &mut ObjectCommon,
         sf: &mut SpatialFilter,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut read_front_clipping_plane = false;
         let mut set_inverse_matrix = false;
@@ -1273,7 +1273,7 @@ impl Object {
     fn apply_custom_reader_sunstudy(
         common: &mut ObjectCommon,
         ss: &mut SunStudy,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut seen_version = false;
         let mut reading_hours = false;
@@ -1384,7 +1384,7 @@ impl Object {
     fn apply_custom_reader_tablestyle(
         common: &mut ObjectCommon,
         ts: &mut TableStyle,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut read_version = false;
         loop {
@@ -1433,7 +1433,7 @@ impl Object {
     fn apply_custom_reader_xrecordobject(
         common: &mut ObjectCommon,
         xr: &mut XRecordObject,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
     ) -> DxfResult<bool> {
         let mut reading_data = false;
         loop {

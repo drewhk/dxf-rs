@@ -178,7 +178,6 @@ pub use crate::code_pair_iter::{
     parse_code_pairs_from_bytes_parallel_after_header_with_min_len,
     parse_code_pairs_from_bytes_with_encoding, parse_code_pairs_with_encoding, CodePairSummary,
 };
-mod code_pair_put_back;
 mod code_pair_writer;
 
 mod block;

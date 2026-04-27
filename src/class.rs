@@ -1,6 +1,6 @@
-use crate::{CodePair, Drawing, DxfError, DxfResult};
+﻿use crate::{CodePair, Drawing, DxfError, DxfResult};
 
-use crate::code_pair_put_back::CodePairPutBack;
+use crate::code_pair_iter::TextCodePairIter;
 use crate::enums::*;
 use crate::helper_functions::*;
 
@@ -114,7 +114,7 @@ impl Default for Class {
 
 // internal visibility only
 impl Class {
-    pub(crate) fn read_classes(drawing: &mut Drawing, iter: &mut CodePairPutBack) -> DxfResult<()> {
+    pub(crate) fn read_classes(drawing: &mut Drawing, iter: &mut TextCodePairIter) -> DxfResult<()> {
         loop {
             match iter.next() {
                 Some(Ok(pair)) => {
@@ -162,7 +162,7 @@ impl Class {
 
 // private implementation
 impl Class {
-    fn read_class(typ: &str, drawing: &mut Drawing, iter: &mut CodePairPutBack) -> DxfResult<()> {
+    fn read_class(typ: &str, drawing: &mut Drawing, iter: &mut TextCodePairIter) -> DxfResult<()> {
         let mut class = Class::default();
 
         // R13 has alternate values for the code pairs

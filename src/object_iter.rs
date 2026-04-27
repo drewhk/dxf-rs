@@ -1,8 +1,8 @@
-use crate::code_pair_put_back::CodePairPutBack;
+﻿use crate::code_pair_iter::TextCodePairIter;
 use crate::objects::Object;
 
 pub(crate) struct ObjectIter<'a> {
-    pub iter: &'a mut CodePairPutBack,
+    pub iter: &'a mut TextCodePairIter,
 }
 
 impl Iterator for ObjectIter<'_> {

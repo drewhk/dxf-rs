@@ -1,6 +1,6 @@
-use crate::{CodePair, Color, DxfResult};
+﻿use crate::{CodePair, Color, DxfResult};
 
-use crate::code_pair_put_back::CodePairPutBack;
+use crate::code_pair_iter::TextCodePairIter;
 use crate::helper_functions::*;
 
 /// Defines a style for a table's cell.
@@ -37,7 +37,7 @@ pub struct TableCellStyle {
 // internal visibility only
 impl TableCellStyle {
     #[allow(clippy::cognitive_complexity)]
-    pub(crate) fn read(iter: &mut CodePairPutBack) -> DxfResult<Option<TableCellStyle>> {
+    pub(crate) fn read(iter: &mut TextCodePairIter) -> DxfResult<Option<TableCellStyle>> {
         let mut seen_name = false;
         let mut style = TableCellStyle::default();
         loop {

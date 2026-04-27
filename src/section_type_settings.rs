@@ -1,6 +1,6 @@
-use crate::{CodePair, DxfResult, Handle, SectionGeometrySettings};
+﻿use crate::{CodePair, DxfResult, Handle, SectionGeometrySettings};
 
-use crate::code_pair_put_back::CodePairPutBack;
+use crate::code_pair_iter::TextCodePairIter;
 use crate::helper_functions::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -28,7 +28,7 @@ impl Default for SectionTypeSettings {
 
 // internal visibility only
 impl SectionTypeSettings {
-    pub(crate) fn read(iter: &mut CodePairPutBack) -> DxfResult<Option<SectionTypeSettings>> {
+    pub(crate) fn read(iter: &mut TextCodePairIter) -> DxfResult<Option<SectionTypeSettings>> {
         // check the first pair and only continue if it's not 0
         match iter.next() {
             Some(Ok(pair @ CodePair { code: 0, .. })) => {

@@ -1,4 +1,4 @@
-use xmltree::Element;
+﻿use xmltree::Element;
 
 use crate::ExpectedType;
 
@@ -37,7 +37,7 @@ use crate::{
     Vector,
     XData,
 };
-use crate::code_pair_put_back::CodePairPutBack;
+use crate::code_pair_iter::TextCodePairIter;
 use crate::extension_data;
 use crate::helper_functions::*;
 use crate::tables::*;
@@ -155,7 +155,7 @@ fn generate_base_object(fun: &mut String, element: &Element) {
     }
 
     ////////////////////////////////////////////////////// apply_individual_pair
-    fun.push_str("    pub(crate) fn apply_individual_pair(&mut self, pair: &CodePair, iter: &mut CodePairPutBack) -> DxfResult<bool> {\n");
+    fun.push_str("    pub(crate) fn apply_individual_pair(&mut self, pair: &CodePair, iter: &mut TextCodePairIter) -> DxfResult<bool> {\n");
     fun.push_str("        match pair.code {\n");
     for c in &object.children {
         if c.name == "Field" {

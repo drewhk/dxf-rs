@@ -1,4 +1,4 @@
-use crate::code_pair_put_back::CodePairPutBack;
+﻿use crate::code_pair_iter::TextCodePairIter;
 use crate::drawing::AUTO_REPLACE_HANDLE;
 use crate::entities::*;
 use crate::DxfResult;
@@ -6,7 +6,7 @@ use crate::DxfResult;
 use itertools::{put_back, PutBack};
 
 pub(crate) struct EntityIter<'a> {
-    pub iter: &'a mut CodePairPutBack,
+    pub iter: &'a mut TextCodePairIter,
 }
 
 impl Iterator for EntityIter<'_> {

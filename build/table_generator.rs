@@ -1,4 +1,4 @@
-use xmltree::Element;
+﻿use xmltree::Element;
 
 use crate::ExpectedType;
 
@@ -32,7 +32,7 @@ use crate::{
     Vector,
     XData,
 };
-use crate::code_pair_put_back::CodePairPutBack;
+use crate::code_pair_iter::TextCodePairIter;
 use crate::helper_functions::*;
 use crate::extension_data;
 use crate::x_data;
@@ -136,7 +136,7 @@ fn generate_table_items(fun: &mut String, element: &Element) {
 }
 
 fn generate_table_reader(fun: &mut String, element: &Element) {
-    fun.push_str("pub(crate) fn read_specific_table(drawing: &mut Drawing, iter: &mut CodePairPutBack) -> DxfResult<()> {\n");
+    fun.push_str("pub(crate) fn read_specific_table(drawing: &mut Drawing, iter: &mut TextCodePairIter) -> DxfResult<()> {\n");
     fun.push_str("    match iter.next() {\n");
     fun.push_str("        Some(Ok(pair)) => {\n");
     fun.push_str("            if pair.code != 2 {\n");
@@ -176,7 +176,7 @@ fn generate_table_reader(fun: &mut String, element: &Element) {
         let collection = attr(table, "Collection");
         let (item_type, _) = collection.split_at(collection.len() - 1); // remove the 's' suffix
 
-        fun.push_str(&format!("fn read_{collection}(drawing: &mut Drawing, iter: &mut CodePairPutBack) -> DxfResult<()> {{\n", collection=attr(table, "Collection")));
+        fun.push_str(&format!("fn read_{collection}(drawing: &mut Drawing, iter: &mut TextCodePairIter) -> DxfResult<()> {{\n", collection=attr(table, "Collection")));
         fun.push_str("    loop {\n");
         fun.push_str("        match iter.next() {\n");
         fun.push_str("            Some(Ok(pair)) => {\n");

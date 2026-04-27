@@ -1,6 +1,6 @@
-use crate::{CodePair, DxfError, DxfResult};
+﻿use crate::{CodePair, DxfError, DxfResult};
 
-use crate::code_pair_put_back::CodePairPutBack;
+use crate::code_pair_iter::TextCodePairIter;
 
 pub(crate) const EXTENSION_DATA_GROUP: i32 = 102;
 
@@ -21,7 +21,7 @@ pub enum ExtensionGroupItem {
 impl ExtensionGroup {
     pub(crate) fn read_group(
         application_name: &str,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
         offset: usize,
     ) -> DxfResult<ExtensionGroup> {
         if !application_name.starts_with('{') {

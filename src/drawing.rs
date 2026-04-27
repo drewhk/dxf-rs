@@ -1,8 +1,7 @@
-use encoding_rs::Encoding;
+﻿use encoding_rs::Encoding;
 
 use image::DynamicImage;
 
-use crate::code_pair_put_back::CodePairPutBack;
 use crate::drawing_item::{DrawingItem, DrawingItemMut};
 use crate::entities::*;
 use crate::enums::*;
@@ -21,7 +20,9 @@ use crate::object_iter::ObjectIter;
 use crate::block::Block;
 use crate::class::Class;
 
-use crate::code_pair_iter::{new_code_pair_iter_from_reader, TextCodePairIter};
+use crate::code_pair_iter::{
+    new_code_pair_iter_from_reader, TextCodePairIter, TextCodePairIterOptions,
+};
 use crate::code_pair_writer::CodePairWriter;
 
 use crate::thumbnail;
@@ -167,10 +168,11 @@ impl Drawing {
                     reader,
                     encoding,
                     first_line,
+                    options.parse_x_data,
                     options.parse_arbitrary_text,
                     options.parallelize_code_pair_parsing,
                 )?;
-                Drawing::load_from_iter(iter, options.parse_x_data)
+                Drawing::load_from_iter(iter)
             }
         }
     }
@@ -216,21 +218,23 @@ impl Drawing {
                 let iter = TextCodePairIter::new(
                     bytes,
                     start_pos,
-                    encoding,
-                    first_line,
-                    1,
-                    options.parse_arbitrary_text,
-                    options.parallelize_code_pair_parsing,
-                );
-                Drawing::load_from_iter(iter, options.parse_x_data)
+                        encoding,
+                        first_line,
+                        1,
+                        TextCodePairIterOptions {
+                            parse_x_data: options.parse_x_data,
+                            parse_arbitrary_text: options.parse_arbitrary_text,
+                            parallelize_after_header: options.parallelize_code_pair_parsing,
+                        },
+                    );
+                Drawing::load_from_iter(iter)
             }
         }
     }
     /// Loads a `Drawing` from the specified text DXF iterator.
-    pub(crate) fn load_from_iter(iter: TextCodePairIter, parse_x_data: bool) -> DxfResult<Drawing> {
+    pub(crate) fn load_from_iter(mut iter: TextCodePairIter) -> DxfResult<Drawing> {
         let mut drawing = Drawing::new();
         drawing.clear();
-        let mut iter = CodePairPutBack::from_code_pair_iter(iter, parse_x_data);
         Drawing::read_sections(&mut drawing, &mut iter)?;
         match iter.next() {
             Some(Ok(pair)) if pair.code == 0 && pair.assert_str()? == "EOF" => Ok(drawing),
@@ -1234,7 +1238,7 @@ impl Drawing {
         }
         Ok(())
     }
-    fn read_sections(drawing: &mut Drawing, iter: &mut CodePairPutBack) -> DxfResult<()> {
+    fn read_sections(drawing: &mut Drawing, iter: &mut TextCodePairIter) -> DxfResult<()> {
         loop {
             match iter.next() {
                 Some(Ok(pair @ CodePair { code: 0, .. })) => match pair.assert_str()? {
@@ -1303,7 +1307,7 @@ impl Drawing {
 
         Ok(())
     }
-    fn swallow_section(iter: &mut CodePairPutBack) -> DxfResult<()> {
+    fn swallow_section(iter: &mut TextCodePairIter) -> DxfResult<()> {
         loop {
             match iter.next() {
                 Some(Ok(pair)) => {
@@ -1319,7 +1323,7 @@ impl Drawing {
 
         Ok(())
     }
-    fn read_entities(&mut self, iter: &mut CodePairPutBack) -> DxfResult<()> {
+    fn read_entities(&mut self, iter: &mut TextCodePairIter) -> DxfResult<()> {
         let mut iter = EntityIter { iter };
         collect_entities(&mut iter, |e| {
             if e.common.handle.is_empty() {
@@ -1330,7 +1334,7 @@ impl Drawing {
         })?;
         Ok(())
     }
-    fn read_objects(&mut self, iter: &mut CodePairPutBack) -> DxfResult<()> {
+    fn read_objects(&mut self, iter: &mut TextCodePairIter) -> DxfResult<()> {
         let iter = put_back(ObjectIter { iter });
         for o in iter {
             if o.common.handle.is_empty() {
@@ -1344,12 +1348,12 @@ impl Drawing {
     }
     fn read_section_item<F>(
         &mut self,
-        iter: &mut CodePairPutBack,
+        iter: &mut TextCodePairIter,
         item_type: &str,
         callback: F,
     ) -> DxfResult<()>
     where
-        F: Fn(&mut Drawing, &mut CodePairPutBack) -> DxfResult<()>,
+        F: Fn(&mut Drawing, &mut TextCodePairIter) -> DxfResult<()>,
     {
         loop {
             match iter.next() {
@@ -1379,7 +1383,7 @@ impl Drawing {
 
         Ok(())
     }
-    pub(crate) fn swallow_table(iter: &mut CodePairPutBack) -> DxfResult<()> {
+    pub(crate) fn swallow_table(iter: &mut TextCodePairIter) -> DxfResult<()> {
         loop {
             match iter.next() {
                 Some(Ok(pair)) => {

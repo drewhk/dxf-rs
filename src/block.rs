@@ -1,9 +1,9 @@
-use crate::{
+﻿use crate::{
     CodePair, Drawing, DrawingItem, DrawingItemMut, DxfError, DxfResult, ExtensionGroup, Handle,
     LayerId, Point, XData,
 };
 
-use crate::code_pair_put_back::CodePairPutBack;
+use crate::code_pair_iter::TextCodePairIter;
 use crate::entities::Entity;
 use crate::entity_iter::EntityIter;
 use crate::enums::*;
@@ -119,7 +119,7 @@ impl Default for Block {
 
 // internal visibility only
 impl Block {
-    pub(crate) fn read_block(drawing: &mut Drawing, iter: &mut CodePairPutBack) -> DxfResult<()> {
+    pub(crate) fn read_block(drawing: &mut Drawing, iter: &mut TextCodePairIter) -> DxfResult<()> {
         // match code pair:
         //   0/ENDBLK -> swallow code pairs and return
         //   0/* -> read entity and add to collection
