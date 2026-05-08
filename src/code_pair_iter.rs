@@ -272,6 +272,9 @@ impl<'a> DirectCodePairIter<'a> {
             pairs: pairs.into_iter(),
         }
     }
+    fn remaining_pairs(&self) -> &[DxfResult<CodePair<'a>>] {
+        self.pairs.as_slice()
+    }
 }
 
 enum ParallelTransition<'a> {
@@ -413,6 +416,31 @@ impl<'a> TextCodePairIter<'a> {
     }
     pub fn parse_x_data(&self) -> bool {
         self.parse_x_data
+    }
+    pub(crate) fn estimate_remaining_zero_code_pairs_until_endsec(
+        &self,
+    ) -> DxfResult<Option<usize>> {
+        let ParallelTransition::Active(iter) = &self.parallel_transition else {
+            return Ok(None);
+        };
+
+        let mut count = 0;
+        for pair in iter.remaining_pairs() {
+            let pair = match pair {
+                Ok(pair) => pair,
+                Err(_) => return Ok(None),
+            };
+            if pair.code != 0 {
+                continue;
+            }
+
+            match pair.assert_str()? {
+                "ENDSEC" => return Ok(Some(count)),
+                _ => count += 1,
+            }
+        }
+
+        Ok(Some(count))
     }
     fn activate_parallel_mode(&mut self) -> DxfResult<()> {
         let next_code_offset = if self.read_first_line {

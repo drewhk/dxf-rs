@@ -6,6 +6,9 @@ use std::time::Instant;
 
 use dxf::parse_code_pairs_from_bytes_with_encoding;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() {
     let args = env::args_os()
         .skip(1)

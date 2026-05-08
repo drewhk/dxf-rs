@@ -1330,6 +1330,9 @@ impl Drawing {
         Ok(())
     }
     fn read_entities(&mut self, iter: &mut TextCodePairIter) -> DxfResult<()> {
+        if let Some(capacity_hint) = iter.estimate_remaining_zero_code_pairs_until_endsec()? {
+            self.__entities.reserve(overcommit_capacity(capacity_hint));
+        }
         let mut iter = EntityIter { iter };
         collect_entities(&mut iter, |e| {
             if e.common.handle.is_empty() {

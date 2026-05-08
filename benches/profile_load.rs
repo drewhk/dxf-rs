@@ -6,6 +6,9 @@ use std::time::Instant;
 
 use dxf::{Drawing, LoadOptions};
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() {
     let args = env::args_os()
         .skip(1)

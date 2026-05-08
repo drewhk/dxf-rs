@@ -1110,6 +1110,11 @@ impl Object {
                 }
                 71 => {
                     mline.__element_count = i32::from(pair.assert_i16()?);
+                    let capacity = overcommit_capacity(mline.__element_count.max(0) as usize);
+                    mline.__element_offsets.reserve(capacity);
+                    mline.__element_colors.reserve(capacity);
+                    mline.__element_line_types.reserve(capacity);
+                    mline.elements.reserve(capacity);
                     read_element_count = true;
                 }
                 _ => {

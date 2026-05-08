@@ -13,6 +13,9 @@ use dxf::{
 };
 use glob::glob;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 struct BenchmarkInput {
     label: String,
     bytes: Vec<u8>,
