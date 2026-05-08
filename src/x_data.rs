@@ -1,4 +1,4 @@
-﻿use crate::{CodePair, DxfError, DxfResult, Handle, Point, Vector};
+use crate::{CodePair, DxfError, DxfResult, Handle, Point, Vector};
 
 use crate::code_pair_iter::TextCodePairIter;
 use crate::enums::AcadVersion;
@@ -83,7 +83,7 @@ impl XData {
                         };
                         if pair.code < XDATA_STRING {
                             return Err(DxfError::UnexpectedCodePair(
-                                pair,
+                                pair.into_owned(),
                                 String::from("expected XDATA item"),
                             ));
                         }
@@ -127,7 +127,7 @@ impl XDataItem {
                         Some(Ok(pair)) => {
                             if pair.code < XDATA_STRING {
                                 return Err(DxfError::UnexpectedCodePair(
-                                    pair,
+                                    pair.into_owned(),
                                     String::from("expected XDATA item"),
                                 ));
                             }
@@ -300,7 +300,7 @@ mod tests {
         items[0].clone()
     }
 
-    fn write_x_data_item(item: XDataItem) -> Vec<CodePair> {
+    fn write_x_data_item(item: XDataItem) -> Vec<CodePair<'static>> {
         let mut drawing = Drawing::new();
         drawing.header.version = AcadVersion::R2000;
         drawing.add_object(Object {

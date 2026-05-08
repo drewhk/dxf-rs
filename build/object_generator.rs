@@ -241,10 +241,15 @@ fn generate_object_types(fun: &mut String, element: &Element) {
             fun.push_str("#[derive(Clone, Debug, PartialEq)]\n");
             fun.push_str(&format!("pub struct {typ} {{\n", typ = name(c)));
             for f in &c.children {
-                let t = if allow_multiples(f) {
-                    format!("Vec<{}>", typ(f))
+                let field_type = if typ(f) == "CodePair" {
+                    String::from("CodePair<'static>")
                 } else {
                     typ(f)
+                };
+                let t = if allow_multiples(f) {
+                    format!("Vec<{}>", field_type)
+                } else {
+                    field_type
                 };
                 let is_private = name(f).starts_with('_');
                 if !comment(f).is_empty() {

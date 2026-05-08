@@ -222,7 +222,7 @@ fn generate_set_header_value(fun: &mut String, element: &Element) {
                         cmd = read_cmd
                     ));
                 }
-                fun.push_str(&format!("                    _ => return Err(DxfError::UnexpectedCodePair(pair.clone(), String::from(\"expected code {expected_codes:?}\"))),\n"));
+                fun.push_str(&format!("                    _ => return Err(DxfError::UnexpectedCodePair(pair.clone().into_owned(), String::from(\"expected code {expected_codes:?}\"))),\n"));
                 fun.push_str("                }\n");
                 fun.push_str("            ");
             }

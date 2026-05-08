@@ -13,7 +13,7 @@ pub enum DxfError {
     ParseIntError(num::ParseIntError, usize),
     ParseError(usize),
     UnexpectedCode(i32, usize),
-    UnexpectedCodePair(CodePair, String),
+    UnexpectedCodePair(CodePair<'static>, String),
     UnexpectedByte(u8, usize),
     UnexpectedEndOfInput,
     UnexpectedEnumValue(usize),

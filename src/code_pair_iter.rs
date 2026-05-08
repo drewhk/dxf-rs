@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::{
     CodePair, CodePairSubclassMarker, CodePairTypeString, CodePairValue, DxfError, DxfResult,
     ExpectedType,
@@ -24,7 +26,7 @@ pub struct CodePairSummary {
 }
 
 impl CodePairSummary {
-    fn update(&mut self, pair: CodePair) {
+    fn update(&mut self, pair: CodePair<'_>) {
         self.pair_count += 1;
         self.code_sum = self.code_sum.wrapping_add(pair.code as i64);
         self.offset_sum = self.offset_sum.wrapping_add(pair.offset);
@@ -147,12 +149,12 @@ fn next_line_range_in_bytes(bytes: &[u8], pos: &mut usize) -> Option<(usize, usi
     Some((start, end))
 }
 
-fn parse_code_pair_from_ranges(
-    bytes: &[u8],
+fn parse_code_pair_from_ranges<'a>(
+    bytes: &'a [u8],
     string_encoding: &'static Encoding,
     parse_arbitrary_text: bool,
     task: CodePairTask,
-) -> DxfResult<CodePair> {
+) -> DxfResult<CodePair<'a>> {
     let code_line_bytes = trim_ascii_whitespace(&bytes[task.code_start..task.code_end]);
     if code_line_bytes.is_empty() {
         return Err(DxfError::UnexpectedEndOfInput);
@@ -168,14 +170,14 @@ fn parse_code_pair_from_ranges(
     )
 }
 
-fn parse_code_pair_from_value_bytes(
-    line_buffer: &[u8],
+fn parse_code_pair_from_value_bytes<'a>(
+    line_buffer: &'a [u8],
     code: i32,
     code_offset: usize,
     value_offset: usize,
     string_encoding: &'static Encoding,
     parse_arbitrary_text: bool,
-) -> DxfResult<CodePair> {
+) -> DxfResult<CodePair<'a>> {
     let expected_type =
         ExpectedType::new(code).ok_or(DxfError::UnexpectedEnumValue(value_offset))?;
     let value = match expected_type {
@@ -192,7 +194,7 @@ fn parse_code_pair_from_value_bytes(
             if (300..=309).contains(&code) && !parse_arbitrary_text {
                 return Ok(CodePair::new(
                     code,
-                    CodePairValue::Str(String::new()),
+                    CodePairValue::Str(Cow::Borrowed("")),
                     code_offset,
                 ));
             }
@@ -216,10 +218,10 @@ fn parse_code_pair_from_value_bytes(
                 }
             }
             if ascii_plain {
-                let value_line = unsafe { str::from_utf8_unchecked(raw_value_bytes) }.to_owned();
+                let value_line = unsafe { str::from_utf8_unchecked(raw_value_bytes) };
                 return Ok(CodePair::new(
                     code,
-                    CodePairValue::Str(value_line),
+                    CodePairValue::Str(Cow::Borrowed(value_line)),
                     code_offset,
                 ));
             }
@@ -231,7 +233,7 @@ fn parse_code_pair_from_value_bytes(
                 value_line
             };
             let value_line = CodePairValue::un_escape_string(value_line.as_ref());
-            CodePairValue::Str(value_line.into_owned())
+            CodePairValue::Str(Cow::Owned(value_line.into_owned()))
         }
         ExpectedType::Binary => {
             let mut data = vec![];
@@ -245,7 +247,7 @@ fn parse_code_pair_from_value_bytes(
                 }
             };
             parse_hex_string(hex_str, &mut data, value_offset)?;
-            CodePairValue::Binary(data)
+            CodePairValue::Binary(Cow::Owned(data))
         }
     };
 
@@ -253,31 +255,31 @@ fn parse_code_pair_from_value_bytes(
 }
 
 /// Directly returns code pairs.
-pub(crate) struct DirectCodePairIter {
-    pairs: std::vec::IntoIter<DxfResult<CodePair>>,
+pub(crate) struct DirectCodePairIter<'a> {
+    pairs: std::vec::IntoIter<DxfResult<CodePair<'a>>>,
 }
 
-impl Iterator for DirectCodePairIter {
-    type Item = DxfResult<CodePair>;
-    fn next(&mut self) -> Option<DxfResult<CodePair>> {
+impl<'a> Iterator for DirectCodePairIter<'a> {
+    type Item = DxfResult<CodePair<'a>>;
+    fn next(&mut self) -> Option<DxfResult<CodePair<'a>>> {
         self.pairs.next()
     }
 }
 
-impl DirectCodePairIter {
-    pub(crate) fn new(pairs: Vec<DxfResult<CodePair>>) -> Self {
+impl<'a> DirectCodePairIter<'a> {
+    pub(crate) fn new(pairs: Vec<DxfResult<CodePair<'a>>>) -> Self {
         DirectCodePairIter {
             pairs: pairs.into_iter(),
         }
     }
 }
 
-enum ParallelTransition {
+enum ParallelTransition<'a> {
     Disabled,
     ExpectFirstSection,
     ExpectFirstSectionName,
     InHeader,
-    Active(DirectCodePairIter),
+    Active(DirectCodePairIter<'a>),
 }
 
 #[derive(Clone, Copy)]
@@ -289,7 +291,7 @@ pub(crate) struct TextCodePairIterOptions {
 
 /// Returns code pairs as read from text. Handles the common text DXF path over an in-memory buffer.
 pub(crate) struct TextCodePairIter<'a> {
-    top: Vec<DxfResult<CodePair>>,
+    top: Vec<DxfResult<CodePair<'a>>>,
     bytes: &'a [u8],
     pos: usize,
     string_encoding: &'static Encoding,
@@ -298,11 +300,11 @@ pub(crate) struct TextCodePairIter<'a> {
     offset: usize,
     parse_x_data: bool,
     parse_arbitrary_text: bool,
-    parallel_transition: ParallelTransition,
+    parallel_transition: ParallelTransition<'a>,
 }
 
 impl<'a> TextCodePairIter<'a> {
-    pub(crate) fn next(&mut self) -> Option<DxfResult<CodePair>> {
+    pub(crate) fn next(&mut self) -> Option<DxfResult<CodePair<'a>>> {
         if !self.top.is_empty() {
             return Some(self.top.pop().unwrap());
         }
@@ -406,7 +408,7 @@ impl<'a> TextCodePairIter<'a> {
     pub fn read_as_utf8(&mut self) {
         self.string_encoding = encoding_rs::UTF_8;
     }
-    pub fn put_back(&mut self, item: DxfResult<CodePair>) {
+    pub fn put_back(&mut self, item: DxfResult<CodePair<'a>>) {
         self.top.push(item);
     }
     pub fn parse_x_data(&self) -> bool {
@@ -446,7 +448,7 @@ impl<'a> TextCodePairIter<'a> {
         };
         Some((start, end))
     }
-    fn read_code_pair(&mut self) -> Option<DxfResult<CodePair>> {
+    fn read_code_pair(&mut self) -> Option<DxfResult<CodePair<'a>>> {
         // Read code.  If no line is available, fail gracefully.
         if self.read_first_line {
             self.offset += 1;
@@ -479,7 +481,7 @@ impl<'a> TextCodePairIter<'a> {
         &mut self,
         code: i32,
         code_offset: usize,
-    ) -> Option<DxfResult<CodePair>> {
+    ) -> Option<DxfResult<CodePair<'a>>> {
         // Read value.  If no line is available die horribly.
         self.offset += 1;
         let value_offset = self.offset;
@@ -529,13 +531,13 @@ pub(crate) fn new_code_pair_iter_from_bytes<'a>(
     ))
 }
 
-fn parse_remaining_code_pairs_parallel(
-    bytes: &[u8],
+fn parse_remaining_code_pairs_parallel<'a>(
+    bytes: &'a [u8],
     start_pos: usize,
     string_encoding: &'static Encoding,
     next_code_offset: usize,
     parse_arbitrary_text: bool,
-) -> Vec<DxfResult<CodePair>> {
+) -> Vec<DxfResult<CodePair<'a>>> {
     let mut pos = start_pos;
     let mut tasks = Vec::new();
     let mut code_offset = next_code_offset;
@@ -692,7 +694,7 @@ pub fn parse_code_pairs_from_bytes_parallel_after_header_with_min_len(
     Ok(summary)
 }
 
-fn tokenized_string_code_pair_value(code: i32, value: &str) -> Option<CodePairValue> {
+fn tokenized_string_code_pair_value(code: i32, value: &str) -> Option<CodePairValue<'static>> {
     match code {
         0 => Some(CodePairValue::TypeString(tokenize_type_string(value))),
         100 => Some(CodePairValue::SubclassMarker(tokenize_subclass_marker(
@@ -795,7 +797,7 @@ mod tests {
 
     use super::{DirectCodePairIter, ParallelTransition};
 
-    fn read_in_text(data: &str) -> CodePair {
+    fn read_in_text(data: &str) -> CodePair<'_> {
         let mut reader = TextCodePairIter {
             top: Vec::new(),
             bytes: data.as_bytes(),

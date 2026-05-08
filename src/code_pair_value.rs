@@ -4,7 +4,7 @@ use std::fmt::{Debug, Display, Formatter};
 
 /// Contains the data portion of a `CodePair`.
 #[derive(PartialEq)]
-pub enum CodePairValue {
+pub enum CodePairValue<'a> {
     Boolean(i16),
     Integer(i32),
     Long(i64),
@@ -12,8 +12,8 @@ pub enum CodePairValue {
     Double(f64),
     TypeString(CodePairTypeString),
     SubclassMarker(CodePairSubclassMarker),
-    Str(String),
-    Binary(Vec<u8>),
+    Str(Cow<'a, str>),
+    Binary(Cow<'a, [u8]>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -191,7 +191,7 @@ impl CodePairSubclassMarker {
 }
 
 // internal visibility only
-impl CodePairValue {
+impl CodePairValue<'_> {
     pub(crate) fn un_escape_string(val: &'_ str) -> Cow<'_, str> {
         fn needs_un_escaping(c: char) -> bool {
             c == '^'
@@ -260,7 +260,7 @@ impl CodePairValue {
     }
 }
 
-impl Clone for CodePairValue {
+impl<'a> Clone for CodePairValue<'a> {
     fn clone(&self) -> Self {
         match self {
             CodePairValue::Boolean(b) => CodePairValue::Boolean(*b),
@@ -270,13 +270,13 @@ impl Clone for CodePairValue {
             CodePairValue::Double(d) => CodePairValue::Double(*d),
             CodePairValue::TypeString(ref s) => CodePairValue::TypeString(s.clone()),
             CodePairValue::SubclassMarker(ref s) => CodePairValue::SubclassMarker(s.clone()),
-            CodePairValue::Str(ref s) => CodePairValue::Str(String::from(s.as_str())),
+            CodePairValue::Str(ref s) => CodePairValue::Str(s.clone()),
             CodePairValue::Binary(ref b) => CodePairValue::Binary(b.clone()),
         }
     }
 }
 
-impl Debug for CodePairValue {
+impl Debug for CodePairValue<'_> {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match self {
             CodePairValue::Boolean(s) => write!(f, "{s}"),
@@ -289,7 +289,7 @@ impl Debug for CodePairValue {
             CodePairValue::Str(ref s) => write!(f, "{s}"),
             CodePairValue::Binary(ref b) => {
                 let mut line = String::new();
-                for s in b {
+                for s in b.as_ref() {
                     line.push_str(&format!("{s:02X}"));
                 }
                 write!(f, "{line}")
@@ -298,7 +298,7 @@ impl Debug for CodePairValue {
     }
 }
 
-impl Display for CodePairValue {
+impl Display for CodePairValue<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "{self:?}") // fall back to debug
     }
@@ -516,20 +516,20 @@ mod tests {
 
     #[test]
     fn test_display_str() {
-        assert_eq!("", format!("{}", CodePairValue::Str("".to_string())));
+        assert_eq!("", format!("{}", CodePairValue::Str("".into())));
         assert_eq!(
             "some text",
-            format!("{}", CodePairValue::Str("some text".to_string()))
+            format!("{}", CodePairValue::Str("some text".into()))
         );
     }
 
     #[test]
     fn test_display_binary() {
-        assert_eq!("", format!("{}", CodePairValue::Binary(vec![])));
-        assert_eq!("01", format!("{}", CodePairValue::Binary(vec![0x01])));
+        assert_eq!("", format!("{}", CodePairValue::Binary(vec![].into())));
+        assert_eq!("01", format!("{}", CodePairValue::Binary(vec![0x01].into())));
         assert_eq!(
             "01020304",
-            format!("{}", CodePairValue::Binary(vec![0x01, 0x02, 0x03, 0x04]))
+            format!("{}", CodePairValue::Binary(vec![0x01, 0x02, 0x03, 0x04].into()))
         );
     }
 }

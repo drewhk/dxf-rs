@@ -38,8 +38,7 @@ impl Vector {
             20 => self.y = pair.assert_f64()?,
             30 => self.z = pair.assert_f64()?,
             _ => {
-                return Err(DxfError::UnexpectedCodePair(
-                    pair.clone(),
+                return Err(DxfError::UnexpectedCodePair(pair.clone().into_owned(),
                     String::from("expected code [10, 20, 30] for vector"),
                 ))
             }

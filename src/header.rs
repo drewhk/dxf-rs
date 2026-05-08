@@ -1,4 +1,4 @@
-﻿// other implementation is in `generated/header.rs`
+// other implementation is in `generated/header.rs`
 
 use crate::code_pair_iter::TextCodePairIter;
 use crate::enums::*;
@@ -51,7 +51,7 @@ impl Header {
                                 }
                             }
                         }
-                        _ => return Err(DxfError::UnexpectedCodePair(pair, String::from(""))),
+                        _ => return Err(DxfError::UnexpectedCodePair(pair.into_owned(), String::from(""))),
                     }
                 }
                 Some(Err(e)) => return Err(e),

@@ -1,4 +1,4 @@
-﻿// other implementation is in `generated/entities.rs`
+// other implementation is in `generated/entities.rs`
 
 use enum_primitive::FromPrimitive;
 
@@ -659,7 +659,7 @@ impl Entity {
                 }
                 Some(Ok(pair)) => {
                     return Err(DxfError::UnexpectedCodePair(
-                        pair,
+                        pair.into_owned(),
                         String::from("expected 0/entity-type or 0/ENDSEC"),
                     ))
                 }
@@ -891,7 +891,7 @@ impl Entity {
                             }
                             1 => att.is_really_locked = as_bool(pair.assert_i16()?),
                             2 => att.__secondary_attribute_count = i32::from(pair.assert_i16()?),
-                            _ => return Err(DxfError::UnexpectedCodePair(pair, String::new())),
+                            _ => return Err(DxfError::UnexpectedCodePair(pair.into_owned(), String::new())),
                         }
                         xrec_code_70_count += 1;
                     } else {
@@ -1041,7 +1041,7 @@ impl Entity {
                             }
                             1 => att.is_really_locked = as_bool(pair.assert_i16()?),
                             2 => att.__secondary_attribute_count = i32::from(pair.assert_i16()?),
-                            _ => return Err(DxfError::UnexpectedCodePair(pair, String::new())),
+                            _ => return Err(DxfError::UnexpectedCodePair(pair.into_owned(), String::new())),
                         }
                         xrec_code_70_count += 1;
                     } else {

@@ -1,5 +1,6 @@
 use std::fmt;
 use std::fmt::{Debug, Display, Formatter};
+use std::borrow::Cow;
 
 use byteorder::{BigEndian, ByteOrder};
 
@@ -10,14 +11,14 @@ use crate::helper_functions::parse_hex_string;
 /// The basic primitive of a DXF file; a code indicating the type of the data contained, and the
 /// data itself.
 #[derive(Clone)]
-pub struct CodePair {
+pub struct CodePair<'a> {
     pub code: i32,
-    pub value: CodePairValue,
+    pub value: CodePairValue<'a>,
     pub offset: usize,
 }
 
-impl CodePair {
-    pub fn new(code: i32, value: CodePairValue, offset: usize) -> Self {
+impl<'a> CodePair<'a> {
+    pub fn new(code: i32, value: CodePairValue<'a>, offset: usize) -> Self {
         CodePair {
             code,
             value,
@@ -25,13 +26,13 @@ impl CodePair {
         }
     }
     pub fn new_str(code: i32, val: &str) -> Self {
-        CodePair::new(code, CodePairValue::Str(val.to_string()), 0)
+        CodePair::new(code, CodePairValue::Str(Cow::Owned(val.to_string())), 0)
     }
     pub fn new_string(code: i32, val: &str) -> Self {
-        CodePair::new(code, CodePairValue::Str(val.to_string()), 0)
+        CodePair::new(code, CodePairValue::Str(Cow::Owned(val.to_string())), 0)
     }
     pub fn new_binary(code: i32, val: Vec<u8>) -> Self {
-        CodePair::new(code, CodePairValue::Binary(val), 0)
+        CodePair::new(code, CodePairValue::Binary(Cow::Owned(val)), 0)
     }
     pub fn new_i16(code: i32, val: i16) -> Self {
         CodePair::new(code, CodePairValue::Short(val), 0)
@@ -76,7 +77,7 @@ impl CodePair {
         match self.value {
             CodePairValue::TypeString(ref s) => Ok(s.as_str().to_string()),
             CodePairValue::SubclassMarker(ref s) => Ok(s.as_str().to_string()),
-            CodePairValue::Str(ref s) => Ok(s.clone()),
+            CodePairValue::Str(ref s) => Ok(s.as_ref().to_string()),
             _ => Err(DxfError::WrongValueType(self.offset)),
         }
     }
@@ -84,7 +85,7 @@ impl CodePair {
         match self.value {
             CodePairValue::TypeString(s) => Ok(s.as_str().to_string()),
             CodePairValue::SubclassMarker(s) => Ok(s.as_str().to_string()),
-            CodePairValue::Str(s) => Ok(s),
+            CodePairValue::Str(s) => Ok(s.into_owned()),
             _ => Err(DxfError::WrongValueType(self.offset)),
         }
     }
@@ -92,13 +93,13 @@ impl CodePair {
         match self.value {
             CodePairValue::TypeString(ref s) => Ok(s.as_str()),
             CodePairValue::SubclassMarker(ref s) => Ok(s.as_str()),
-            CodePairValue::Str(ref s) => Ok(s.as_str()),
+            CodePairValue::Str(ref s) => Ok(s.as_ref()),
             _ => Err(DxfError::WrongValueType(self.offset)),
         }
     }
     pub fn assert_binary(&self) -> DxfResult<Vec<u8>> {
         match self.value {
-            CodePairValue::Binary(ref b) => Ok(b.clone()),
+            CodePairValue::Binary(ref b) => Ok(b.as_ref().to_vec()),
             _ => Err(DxfError::WrongValueType(self.offset)),
         }
     }
@@ -109,9 +110,23 @@ impl CodePair {
             _ => Err(DxfError::WrongValueType(self.offset)),
         }
     }
+    pub(crate) fn into_owned(self) -> CodePair<'static> {
+        let value = match self.value {
+            CodePairValue::Boolean(v) => CodePairValue::Boolean(v),
+            CodePairValue::Integer(v) => CodePairValue::Integer(v),
+            CodePairValue::Long(v) => CodePairValue::Long(v),
+            CodePairValue::Short(v) => CodePairValue::Short(v),
+            CodePairValue::Double(v) => CodePairValue::Double(v),
+            CodePairValue::TypeString(v) => CodePairValue::TypeString(v),
+            CodePairValue::SubclassMarker(v) => CodePairValue::SubclassMarker(v),
+            CodePairValue::Str(v) => CodePairValue::Str(Cow::Owned(v.into_owned())),
+            CodePairValue::Binary(v) => CodePairValue::Binary(Cow::Owned(v.into_owned())),
+        };
+        CodePair::new(self.code, value, self.offset)
+    }
 }
 
-impl CodePair {
+impl CodePair<'_> {
     pub(crate) fn as_handle(&self) -> DxfResult<Handle> {
         let mut bytes = vec![];
         parse_hex_string(self.assert_str()?.trim(), &mut bytes, self.offset)?;
@@ -122,20 +137,20 @@ impl CodePair {
     }
 }
 
-impl Debug for CodePair {
+impl Debug for CodePair<'_> {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         write!(f, "[@{}]{}/{:?}", self.offset, self.code, &self.value)
     }
 }
 
-impl Display for CodePair {
+impl Display for CodePair<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "{}/{}", self.code, &self.value)
     }
 }
 
-impl PartialEq for CodePair {
-    fn eq(&self, other: &CodePair) -> bool {
+impl PartialEq for CodePair<'_> {
+    fn eq(&self, other: &CodePair<'_>) -> bool {
         // not comparing offsets
         self.code == other.code && self.value == other.value
     }

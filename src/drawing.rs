@@ -1,4 +1,4 @@
-﻿use encoding_rs::Encoding;
+use encoding_rs::Encoding;
 
 use image::DynamicImage;
 
@@ -245,7 +245,7 @@ impl Drawing {
         match iter.next() {
             Some(Ok(pair)) if pair.code == 0 && pair.assert_str()? == "EOF" => Ok(drawing),
             Some(Ok(pair)) => Err(DxfError::UnexpectedCodePair(
-                pair,
+                pair.into_owned(),
                 String::from("expected 0/EOF"),
             )),
             Some(Err(e)) => Err(e),
@@ -295,7 +295,7 @@ impl Drawing {
         self.save_internal(writer, false)
     }
     /// Gets all code pairs that will be written.
-    pub(crate) fn code_pairs(&self) -> DxfResult<Vec<CodePair>> {
+    pub(crate) fn code_pairs(&self) -> DxfResult<Vec<CodePair<'static>>> {
         let write_handles = self.header.version >= AcadVersion::R13 || self.header.handles_enabled;
         let mut pairs = Vec::new();
         self.header.add_code_pairs(&mut pairs);
@@ -1276,7 +1276,7 @@ impl Drawing {
                                     if pair.code == 0 && pair.assert_str()? == "ENDSEC" => {}
                                 Some(Ok(pair)) => {
                                     return Err(DxfError::UnexpectedCodePair(
-                                        pair,
+                                        pair.into_owned(),
                                         String::from("expected 0/ENDSEC"),
                                     ))
                                 }
@@ -1286,7 +1286,7 @@ impl Drawing {
                         }
                         Some(Ok(pair)) => {
                             return Err(DxfError::UnexpectedCodePair(
-                                pair,
+                                pair.into_owned(),
                                 String::from("expected 2/<section-name>"),
                             ))
                         }
@@ -1295,14 +1295,14 @@ impl Drawing {
                     },
                     _ => {
                         return Err(DxfError::UnexpectedCodePair(
-                            pair,
+                            pair.into_owned(),
                             String::from("expected 0/SECTION"),
                         ))
                     }
                 },
                 Some(Ok(pair)) => {
                     return Err(DxfError::UnexpectedCodePair(
-                        pair,
+                        pair.into_owned(),
                         String::from("expected 0/SECTION or 0/EOF"),
                     ))
                 }
@@ -1374,12 +1374,12 @@ impl Drawing {
                                 if val == item_type {
                                     callback(self, iter)?;
                                 } else {
-                                    return Err(DxfError::UnexpectedCodePair(pair, String::new()));
+                                    return Err(DxfError::UnexpectedCodePair(pair.into_owned(), String::new()));
                                 }
                             }
                         }
                     } else {
-                        return Err(DxfError::UnexpectedCodePair(pair, String::new()));
+                        return Err(DxfError::UnexpectedCodePair(pair.into_owned(), String::new()));
                     }
                 }
                 Some(Err(e)) => return Err(e),

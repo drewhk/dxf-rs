@@ -1,4 +1,4 @@
-﻿use xmltree::Element;
+use xmltree::Element;
 
 use crate::ExpectedType;
 
@@ -158,7 +158,7 @@ fn generate_table_reader(fun: &mut String, element: &Element) {
     fun.push('\n');
     fun.push_str("            match iter.next() {\n");
     fun.push_str("                Some(Ok(pair)) if pair.code == 0 && pair.assert_str()? == \"ENDTAB\" => (),\n");
-    fun.push_str("                Some(Ok(pair)) => return Err(DxfError::UnexpectedCodePair(pair, String::from(\"expected 0/ENDTAB\"))),\n");
+    fun.push_str("                Some(Ok(pair)) => return Err(DxfError::UnexpectedCodePair(pair.into_owned(), String::from(\"expected 0/ENDTAB\"))),\n");
     fun.push_str("                Some(Err(e)) => return Err(e),\n");
     fun.push_str("                None => return Err(DxfError::UnexpectedEndOfInput),\n");
     fun.push_str("            }\n");

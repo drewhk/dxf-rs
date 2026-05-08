@@ -2,5 +2,7 @@ Cargo.lock
 target/
 .vscode/
 .idea/
+tmp/
 
 .DS_Store
+*.json.gz

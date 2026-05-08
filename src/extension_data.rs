@@ -1,4 +1,4 @@
-﻿use crate::{CodePair, DxfError, DxfResult};
+use crate::{CodePair, DxfError, DxfResult};
 
 use crate::code_pair_iter::TextCodePairIter;
 
@@ -14,7 +14,7 @@ pub struct ExtensionGroup {
 /// Represents a single piece of extension data or a named group.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExtensionGroupItem {
-    CodePair(CodePair),
+    CodePair(CodePair<'static>),
     Group(ExtensionGroup),
 }
 
@@ -47,12 +47,12 @@ impl ExtensionGroup {
                     items.push(ExtensionGroupItem::Group(sub_group));
                 } else {
                     return Err(DxfError::UnexpectedCodePair(
-                        pair,
+                        pair.into_owned(),
                         String::from("expected an extension start or end pair"),
                     ));
                 }
             } else {
-                items.push(ExtensionGroupItem::CodePair(pair));
+                items.push(ExtensionGroupItem::CodePair(pair.into_owned()));
             }
         }
         Ok(ExtensionGroup {

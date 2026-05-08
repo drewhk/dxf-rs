@@ -129,7 +129,7 @@ impl<'a, T: Write + ?Sized> CodePairWriter<'a, T> {
             }
             CodePairValue::Binary(ref buf) => {
                 self.writer.write_u8(buf.len() as u8)?;
-                for b in buf {
+                for b in buf.as_ref() {
                     self.writer.write_u8(*b)?;
                 }
             }

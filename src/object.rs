@@ -1,4 +1,4 @@
-﻿// other implementation is in `generated/objects.rs`
+// other implementation is in `generated/objects.rs`
 
 use enum_primitive::FromPrimitive;
 use itertools::Itertools;
@@ -144,7 +144,7 @@ impl Object {
                 }
                 Some(Ok(pair)) => {
                     return Err(DxfError::UnexpectedCodePair(
-                        pair,
+                        pair.into_owned(),
                         String::from("expected 0/object-type or 0/ENDSEC"),
                     ))
                 }
@@ -1439,7 +1439,7 @@ impl Object {
         loop {
             let pair = next_pair!(iter);
             if reading_data {
-                xr.data_pairs.push(pair);
+                xr.data_pairs.push(pair.into_owned());
             } else {
                 if pair.code == 280 {
                     xr.duplicate_record_handling = enum_from_number!(
@@ -1463,7 +1463,7 @@ impl Object {
                     } // value should be "AcDbXrecord", some dxf files still need to keep the object read
                     5 | 105 => (), // these codes aren't allowed here
                     _ => {
-                        xr.data_pairs.push(pair);
+                        xr.data_pairs.push(pair.into_owned());
                         reading_data = true;
                     }
                 }
