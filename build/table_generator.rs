@@ -175,6 +175,11 @@ fn generate_table_reader(fun: &mut String, element: &Element) {
         let table_item = &table.children[0];
         let collection = attr(table, "Collection");
         let (item_type, _) = collection.split_at(collection.len() - 1); // remove the 's' suffix
+        let item_handle_code = if attr(table, "TypeString") == "DIMSTYLE" {
+            105
+        } else {
+            5
+        };
 
         fun.push_str(&format!("fn read_{collection}(drawing: &mut Drawing, iter: &mut TextCodePairIter) -> DxfResult<()> {{\n", collection=attr(table, "Collection")));
         fun.push_str("    loop {\n");
@@ -206,7 +211,9 @@ fn generate_table_reader(fun: &mut String, element: &Element) {
         fun.push_str(
             "                                    2 => item.name = pair.assert_string()?,\n",
         );
-        fun.push_str("                                    5 => item.handle = pair.as_handle()?,\n");
+        fun.push_str(&format!(
+            "                                    {item_handle_code} => item.handle = pair.as_handle()?,\n"
+        ));
         fun.push_str(
             "                                    extension_data::EXTENSION_DATA_GROUP => {\n",
         );
@@ -304,6 +311,7 @@ fn generate_table_writer(fun: &mut String, element: &Element) {
     fun.push_str(
         "pub(crate) fn add_table_code_pairs(drawing: &Drawing, pairs: &mut Vec<CodePair>, write_handles: bool) {\n",
     );
+    fun.push_str("    let mut next_table_handle = drawing.header.next_available_handle;\n");
     for table in &element.children {
         let mut indention = "";
         let mut predicates = vec![];
@@ -321,7 +329,7 @@ fn generate_table_writer(fun: &mut String, element: &Element) {
             ));
         }
         fun.push_str(&format!(
-            "    {indention}add_{collection}_code_pairs(pairs, drawing, write_handles);\n",
+            "    {indention}add_{collection}_code_pairs(pairs, drawing, write_handles, &mut next_table_handle);\n",
             collection = attr(table, "Collection"),
             indention = indention
         ));
@@ -335,14 +343,24 @@ fn generate_table_writer(fun: &mut String, element: &Element) {
 
     for table in &element.children {
         let table_item = &table.children[0];
+        let table_class_name = attr(table, "TableClassName");
+        let collection = attr(table, "Collection");
+        let write_even_if_empty = collection == "views" || collection == "ucss";
+        let item_handle_code = if attr(table, "TypeString") == "DIMSTYLE" {
+            105
+        } else {
+            5
+        };
         fun.push_str("#[allow(clippy::cognitive_complexity)] // long function, no good way to simplify this\n");
-        fun.push_str(&format!("fn add_{collection}_code_pairs(pairs: &mut Vec<CodePair>, drawing: &Drawing, write_handles: bool) {{\n", collection=attr(table, "Collection")));
-        fun.push_str(&format!(
-            "    if !drawing.{collection}().any(|_| true) {{ // is empty\n",
-            collection = attr(table, "Collection")
-        ));
-        fun.push_str("        return; // nothing to add\n");
-        fun.push_str("    }\n");
+        fun.push_str(&format!("fn add_{collection}_code_pairs(pairs: &mut Vec<CodePair>, drawing: &Drawing, write_handles: bool, next_table_handle: &mut Handle) {{\n", collection=attr(table, "Collection")));
+        if !write_even_if_empty {
+            fun.push_str(&format!(
+                "    if !drawing.{collection}().any(|_| true) {{ // is empty\n",
+                collection = attr(table, "Collection")
+            ));
+            fun.push_str("        return; // nothing to add\n");
+            fun.push_str("    }\n");
+        }
         fun.push('\n');
         fun.push_str("    pairs.push(CodePair::new_str(0, \"TABLE\"));\n");
         fun.push_str(&format!(
@@ -350,16 +368,30 @@ fn generate_table_writer(fun: &mut String, element: &Element) {
             type_string = attr(table, "TypeString")
         ));
 
-        // TODO: assign and write table handles
-        // fun.push_str("    if write_handles {\n");
-        // fun.push_str("        pairs.push(CodePair::new_str(5, \"0\"));\n");
-        // fun.push_str("    }\n");
-        // fun.push_str("\n");
+        fun.push_str("    if write_handles {\n");
+        fun.push_str(
+            "        pairs.push(CodePair::new_string(5, &next_table_handle.as_string()));\n",
+        );
+        fun.push_str("        *next_table_handle = next_table_handle.next_handle_value();\n");
+        fun.push_str("    }\n");
+        fun.push_str("\n");
 
         let item_type = name(table_item);
 
+        if !table_class_name.is_empty() {
+            fun.push_str("    if write_handles {\n");
+            fun.push_str("        pairs.push(CodePair::new_str(330, \"0\"));\n");
+            fun.push_str("    }\n");
+        }
         fun.push_str("    pairs.push(CodePair::new_str(100, \"AcDbSymbolTable\"));\n");
         fun.push_str("    pairs.push(CodePair::new_i16(70, 0));\n");
+        if !table_class_name.is_empty() {
+            fun.push_str(&format!(
+                "    pairs.push(CodePair::new_str(100, \"{table_class_name}\"));\n",
+                table_class_name = table_class_name
+            ));
+            fun.push_str("    pairs.push(CodePair::new_i16(71, 0));\n");
+        }
         fun.push_str(&format!(
             "    for item in drawing.{collection}() {{\n",
             collection = attr(table, "Collection")
@@ -369,7 +401,7 @@ fn generate_table_writer(fun: &mut String, element: &Element) {
             type_string = attr(table, "TypeString")
         ));
         fun.push_str("        if write_handles {\n");
-        fun.push_str(&format!("            pairs.push(CodePair::new_string(5, &DrawingItem::{item_type}(item).handle().as_string()));\n"));
+        fun.push_str(&format!("            pairs.push(CodePair::new_string({item_handle_code}, &DrawingItem::{item_type}(item).handle().as_string()));\n"));
         fun.push_str("        }\n");
         fun.push('\n');
         fun.push_str("        if drawing.header.version >= AcadVersion::R14 {\n");
@@ -418,6 +450,42 @@ fn generate_table_writer(fun: &mut String, element: &Element) {
                     ));
                 }
 
+                if collection == "line_types" && name(field) == "dash_dot_space_lengths" {
+                    fun.push_str(&format!(
+                        "{indent}        for (index, length) in item.dash_dot_space_lengths.iter().enumerate() {{\n",
+                        indent = indent
+                    ));
+                    fun.push_str(&format!(
+                        "{indent}            pairs.push(CodePair::new_f64(49, *length));\n",
+                        indent = indent
+                    ));
+                    fun.push_str(&format!(
+                        "{indent}            if drawing.header.version >= AcadVersion::R13 {{\n",
+                        indent = indent
+                    ));
+                    fun.push_str(&format!(
+                        "{indent}                let element_type = item.complex_line_type_element_types.get(index).copied().unwrap_or(0);\n",
+                        indent = indent
+                    ));
+                    fun.push_str(&format!(
+                        "{indent}                pairs.push(CodePair::new_i16(74, element_type));\n",
+                        indent = indent
+                    ));
+                    fun.push_str(&format!("{indent}            }}\n", indent = indent));
+                    fun.push_str(&format!("{indent}        }}\n", indent = indent));
+                    if !predicates.is_empty() {
+                        fun.push_str("        }\n");
+                    }
+                    continue;
+                }
+
+                if collection == "line_types" && name(field) == "complex_line_type_element_types" {
+                    if !predicates.is_empty() {
+                        fun.push_str("        }\n");
+                    }
+                    continue;
+                }
+
                 if allow_multiples(field) {
                     let code = code(field);
                     if field.name == "Pointer" {
@@ -426,7 +494,15 @@ fn generate_table_writer(fun: &mut String, element: &Element) {
                             indent = indent,
                             field = name(field)
                         ));
-                        fun.push_str(&format!("{indent}            pairs.push(CodePair::new_string({code}, &x.as_string()));\n"));
+                        fun.push_str(&format!(
+                            "{indent}            if !x.is_empty() {{\n",
+                            indent = indent
+                        ));
+                        fun.push_str(&format!(
+                            "{indent}                pairs.push(CodePair::new_string({code}, &x.as_string()));\n",
+                            indent = indent
+                        ));
+                        fun.push_str(&format!("{indent}            }}\n", indent = indent));
                     } else {
                         let expected_type = ExpectedType::new(code).unwrap();
                         let typ = code_pair_type(&expected_type);
@@ -450,8 +526,18 @@ fn generate_table_writer(fun: &mut String, element: &Element) {
                     if codes.len() == 1 {
                         let code = codes[0];
                         if field.name == "Pointer" {
-                            fun.push_str(&format!("{indent}        pairs.push(CodePair::new_string({code}, &item.__{field}_handle.as_string()));\n",
-                                indent=indent, code=code, field=name(field)));
+                            fun.push_str(&format!(
+                                "{indent}        if !item.__{field}_handle.is_empty() {{\n",
+                                indent = indent,
+                                field = name(field)
+                            ));
+                            fun.push_str(&format!(
+                                "{indent}            pairs.push(CodePair::new_string({code}, &item.__{field}_handle.as_string()));\n",
+                                indent = indent,
+                                code = code,
+                                field = name(field)
+                            ));
+                            fun.push_str(&format!("{indent}        }}\n", indent = indent));
                         } else {
                             let typ = ExpectedType::new(code).unwrap();
                             let typ = code_pair_type(&typ);

@@ -9,7 +9,7 @@ use crate::header::*;
 use crate::objects::*;
 use crate::tables::*;
 
-use crate::{CodePair, DxfError, DxfResult, Handle, LayerId, LineTypeId};
+use crate::{CodePair, Color, DxfError, DxfResult, Handle, LayerId, LineTypeId, MLineStyleElement};
 
 use crate::dxb_reader::DxbReader;
 use crate::dxb_writer::DxbWriter;
@@ -296,15 +296,20 @@ impl Drawing {
     }
     /// Gets all code pairs that will be written.
     pub(crate) fn code_pairs(&self) -> DxfResult<Vec<CodePair<'static>>> {
-        let write_handles = self.header.version >= AcadVersion::R13 || self.header.handles_enabled;
+        let mut drawing = self.clone();
+        let write_handles = drawing.header.version >= AcadVersion::R13 || drawing.header.handles_enabled;
+        drawing.prepare_for_write(write_handles);
         let mut pairs = Vec::new();
-        self.header.add_code_pairs(&mut pairs);
-        self.add_classes_pairs(&mut pairs);
-        self.add_tables_pairs(&mut pairs, write_handles);
-        self.add_blocks_pairs(&mut pairs, write_handles);
-        self.add_entities_pairs(&mut pairs, write_handles);
-        self.add_objects_pairs(&mut pairs);
-        self.add_thumbnail_pairs(&mut pairs)?;
+        drawing.header.add_code_pairs(&mut pairs);
+        drawing.add_classes_pairs(&mut pairs);
+        drawing.add_tables_pairs(&mut pairs, write_handles);
+        drawing.add_blocks_pairs(&mut pairs, write_handles);
+        drawing.add_entities_pairs(&mut pairs, write_handles);
+        drawing.add_objects_pairs(&mut pairs);
+        drawing.add_thumbnail_pairs(&mut pairs)?;
+        if write_handles {
+            Drawing::patch_handseed_pair(&mut pairs);
+        }
         pairs.push(CodePair::new_str(0, "EOF"));
         Ok(pairs)
     }
@@ -842,6 +847,278 @@ impl Drawing {
 
 // private implementation
 impl Drawing {
+    fn prepare_for_write(&mut self, write_handles: bool) {
+        if !write_handles {
+            return;
+        }
+
+        self.refresh_next_available_handle();
+        self.populate_required_layer_plot_style_handles();
+        self.ensure_required_named_object_dictionaries();
+        self.ensure_required_special_blocks_are_present();
+        self.populate_required_block_end_handles();
+    }
+    fn ensure_required_named_object_dictionaries(&mut self) {
+        if self.header.version < AcadVersion::R13 {
+            return;
+        }
+
+        let root_index = self.ensure_named_object_dictionary_root();
+        self.ensure_named_object_subdictionary(root_index, "ACAD_GROUP");
+        let mline_style_dictionary_handle =
+            self.ensure_named_object_subdictionary(root_index, "ACAD_MLINESTYLE");
+        self.ensure_standard_mline_style_entry(mline_style_dictionary_handle);
+    }
+    fn ensure_named_object_dictionary_root(&mut self) -> usize {
+        if let Some(index) = self.find_named_object_dictionary_root_index() {
+            return index;
+        }
+
+        let handle = self
+            .add_object(Object::new(ObjectType::Dictionary(Dictionary::default())))
+            .common
+            .handle;
+        self.find_object_index_by_handle(handle)
+            .expect("newly added named object dictionary should be findable")
+    }
+    fn find_named_object_dictionary_root_index(&self) -> Option<usize> {
+        self.__objects.iter().position(|object| {
+            object.common.__owner_handle.is_empty()
+                && matches!(object.specific, ObjectType::Dictionary(_))
+        })
+    }
+    fn ensure_named_object_subdictionary(
+        &mut self,
+        root_index: usize,
+        entry_name: &str,
+    ) -> Handle {
+        let existing_handle = match &self.__objects[root_index].specific {
+            ObjectType::Dictionary(dictionary) => dictionary.value_handles.get(entry_name).copied(),
+            _ => None,
+        };
+        if let Some(handle) = existing_handle {
+            if self.handle_points_to_dictionary(handle) {
+                return handle;
+            }
+        }
+
+        let dictionary_handle = self
+            .add_object(Object::new(ObjectType::Dictionary(Dictionary::default())))
+            .common
+            .handle;
+        if let ObjectType::Dictionary(dictionary) = &mut self.__objects[root_index].specific {
+            dictionary
+                .value_handles
+                .insert(entry_name.to_string(), dictionary_handle);
+        }
+
+        dictionary_handle
+    }
+    fn handle_points_to_dictionary(&self, handle: Handle) -> bool {
+        self.__objects.iter().any(|object| {
+            object.common.handle == handle
+                && matches!(
+                    object.specific,
+                    ObjectType::Dictionary(_) | ObjectType::DictionaryWithDefault(_)
+                )
+        })
+    }
+    fn ensure_standard_mline_style_entry(&mut self, dictionary_handle: Handle) {
+        let mut style_entries = self
+            .__objects
+            .iter()
+            .filter_map(|object| match &object.specific {
+                ObjectType::MLineStyle(style) if !style.style_name.is_empty() => {
+                    Some((style.style_name.clone(), object.common.handle))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+
+        if style_entries.is_empty() {
+            let handle = self
+                .add_object(Object::new(ObjectType::MLineStyle(
+                    Drawing::default_standard_mline_style(),
+                )))
+                .common
+                .handle;
+            style_entries.push((String::from("STANDARD"), handle));
+        }
+
+        let Some(dictionary_index) = self.find_object_index_by_handle(dictionary_handle) else {
+            return;
+        };
+        if let ObjectType::Dictionary(dictionary) = &mut self.__objects[dictionary_index].specific {
+            for (name, handle) in style_entries {
+                dictionary.value_handles.entry(name).or_insert(handle);
+            }
+        }
+    }
+    fn default_standard_mline_style() -> MLineStyle {
+        let mut style = MLineStyle {
+            style_name: String::from("STANDARD"),
+            ..Default::default()
+        };
+        style
+            .elements
+            .push(MLineStyleElement::new(0.5, Color::by_layer(), String::from("BYLAYER")));
+        style
+            .elements
+            .push(MLineStyleElement::new(-0.5, Color::by_layer(), String::from("BYLAYER")));
+        style
+    }
+    fn find_object_index_by_handle(&self, handle: Handle) -> Option<usize> {
+        self.__objects
+            .iter()
+            .position(|object| object.common.handle == handle)
+    }
+    fn ensure_required_special_blocks_are_present(&mut self) {
+        self.ensure_special_block_is_present("*MODEL_SPACE", false);
+        self.ensure_special_block_is_present("*PAPER_SPACE", true);
+    }
+    fn ensure_special_block_is_present(&mut self, name: &str, is_in_paperspace: bool) {
+        self.ensure_block_record_is_present(name);
+        if self.__blocks.iter().any(|block| block.name == name) {
+            return;
+        }
+
+        let block = Block {
+            handle: self.next_handle(),
+            __end_block_handle: self.next_handle(),
+            layer: LayerId::zero(),
+            name: name.to_string(),
+            is_in_paperspace,
+            ..Default::default()
+        };
+        self.__blocks.push(block);
+    }
+    fn populate_required_block_end_handles(&mut self) {
+        for index in 0..self.__blocks.len() {
+            if self.__blocks[index].__end_block_handle.is_empty() {
+                let handle = self.next_handle();
+                self.__blocks[index].__end_block_handle = handle;
+            }
+        }
+    }
+    fn populate_required_layer_plot_style_handles(&mut self) {
+        if self.header.version < AcadVersion::R2000 {
+            return;
+        }
+
+        let fallback_handle = self
+            .__layers
+            .iter()
+            .rev()
+            .find_map(|layer| (!layer.handle.is_empty()).then_some(layer.handle));
+        let Some(fallback_handle) = fallback_handle else {
+            return;
+        };
+
+        for layer in &mut self.__layers {
+            if layer.__plot_style_handle.is_empty() {
+                layer.__plot_style_handle = fallback_handle;
+            }
+        }
+    }
+    fn refresh_next_available_handle(&mut self) {
+        let mut next_handle_value = self.header.next_available_handle.0.max(1);
+
+        for item in &self.__app_ids {
+            Drawing::observe_handle(item.handle, &mut next_handle_value);
+        }
+        for item in &self.__blocks {
+            Drawing::observe_handle(item.handle, &mut next_handle_value);
+            Drawing::observe_handle(item.__end_block_handle, &mut next_handle_value);
+            for entity in &item.entities {
+                Drawing::observe_handle(entity.common.handle, &mut next_handle_value);
+            }
+        }
+        for item in &self.__block_records {
+            Drawing::observe_handle(item.handle, &mut next_handle_value);
+        }
+        for item in &self.__dim_styles {
+            Drawing::observe_handle(item.handle, &mut next_handle_value);
+        }
+        for item in &self.__entities {
+            Drawing::observe_handle(item.common.handle, &mut next_handle_value);
+        }
+        for item in &self.__layers {
+            Drawing::observe_handle(item.handle, &mut next_handle_value);
+        }
+        for item in &self.__line_types {
+            Drawing::observe_handle(item.handle, &mut next_handle_value);
+        }
+        for item in &self.__objects {
+            Drawing::observe_handle(item.common.handle, &mut next_handle_value);
+        }
+        for item in &self.__styles {
+            Drawing::observe_handle(item.handle, &mut next_handle_value);
+        }
+        for item in &self.__ucss {
+            Drawing::observe_handle(item.handle, &mut next_handle_value);
+        }
+        for item in &self.__views {
+            Drawing::observe_handle(item.handle, &mut next_handle_value);
+        }
+        for item in &self.__view_ports {
+            Drawing::observe_handle(item.handle, &mut next_handle_value);
+        }
+
+        self.header.next_available_handle = Handle(next_handle_value);
+    }
+    fn observe_handle(handle: Handle, next_handle_value: &mut u64) {
+        if !handle.is_empty() {
+            *next_handle_value = (*next_handle_value).max(handle.0.saturating_add(1));
+        }
+    }
+    fn patch_handseed_pair(pairs: &mut Vec<CodePair<'static>>) {
+        let next_available_handle = Drawing::next_available_handle_from_pairs(pairs);
+        let next_available_handle = next_available_handle.as_string();
+
+        for index in 0..pairs.len().saturating_sub(1) {
+            if pairs[index].code == 9
+                && pairs[index]
+                    .assert_str()
+                    .map(|name| name == "$HANDSEED")
+                    .unwrap_or(false)
+                && pairs[index + 1].code == 5
+            {
+                pairs[index + 1] = CodePair::new_string(5, &next_available_handle);
+                break;
+            }
+        }
+    }
+    fn next_available_handle_from_pairs(pairs: &[CodePair<'static>]) -> Handle {
+        let mut next_handle_value = 1u64;
+
+        for (index, pair) in pairs.iter().enumerate() {
+            if pair.code == 5
+                && index > 0
+                && pairs[index - 1].code == 9
+                && pairs[index - 1]
+                    .assert_str()
+                    .map(|name| name == "$HANDSEED")
+                    .unwrap_or(false)
+            {
+                continue;
+            }
+            if Drawing::is_handle_code(pair.code) {
+                if let Ok(handle) = pair.as_handle() {
+                    Drawing::observe_handle(handle, &mut next_handle_value);
+                }
+            }
+        }
+
+        Handle(next_handle_value)
+    }
+    fn is_handle_code(code: i32) -> bool {
+        code == 5
+            || code == 105
+            || code == 1005
+            || (320..=369).contains(&code)
+            || (390..=399).contains(&code)
+            || (480..=481).contains(&code)
+    }
     pub(crate) fn next_handle(&mut self) -> Handle {
         let result = self.header.next_available_handle;
         self.header.next_available_handle = self.header.next_available_handle.next_handle_value();
@@ -1045,13 +1322,13 @@ impl Drawing {
             LayerId::Handle(handle) => LayerId::Handle(handle),
         }
     }
-    fn ensure_block_record_is_present_for_block(&mut self, block: &mut Block) {
-        self.add_block_record(BlockRecord {
-            name: String::from(&block.name),
-            ..Default::default()
-        });
+    fn ensure_block_record_is_present_for_block(&mut self, block: &Block) {
+        self.ensure_block_record_is_present(&block.name);
     }
     fn ensure_block_entity_handles_are_set(&mut self, block: &mut Block) {
+        if block.__end_block_handle.is_empty() {
+            block.__end_block_handle = self.next_handle();
+        }
         for ent in &mut block.entities {
             ent.common.handle = self.next_handle();
         }
@@ -1511,6 +1788,7 @@ mod tests {
     use crate::objects::*;
     use crate::tables::*;
     use crate::*;
+    use std::collections::HashSet;
 
     #[test]
     fn default_layers_are_present() {
@@ -1618,6 +1896,142 @@ mod tests {
                 CodePair::new_str(0, "SECTION"),
                 CodePair::new_str(2, "OBJECTS"),
             ],
+        );
+    }
+
+    #[test]
+    fn r2000_write_emits_special_blocks_and_unique_handles() {
+        let mut drawing = Drawing::new();
+        drawing.header.version = AcadVersion::R2000;
+        drawing.add_entity(Entity {
+            common: Default::default(),
+            specific: EntityType::Line(Default::default()),
+        });
+
+        let pairs = drawing.code_pairs().unwrap();
+        let pair_strings = pairs
+            .iter()
+            .map(|pair| format!("{}:{}", pair.code, pair.value))
+            .collect::<Vec<_>>();
+
+        assert!(
+            pair_strings
+                .windows(2)
+                .any(|window| window == ["0:SECTION", "2:BLOCKS"]),
+            "R2000 output should include a BLOCKS section"
+        );
+
+        let mut block_names = Vec::new();
+        let mut index = 0usize;
+        while index < pairs.len() {
+            if pairs[index].code == 0 && pairs[index].assert_str().ok() == Some("BLOCK") {
+                let mut name = None;
+                let mut inner = index + 1;
+                while inner < pairs.len() && pairs[inner].code != 0 {
+                    if pairs[inner].code == 2 {
+                        name = pairs[inner].assert_string().ok();
+                        break;
+                    }
+                    inner += 1;
+                }
+                block_names.push(name.unwrap_or_default().to_string());
+            }
+            index += 1;
+        }
+        assert!(
+            block_names.iter().any(|name| name == "*MODEL_SPACE"),
+            "R2000 output should define a *MODEL_SPACE block"
+        );
+        assert!(
+            block_names.iter().any(|name| name == "*PAPER_SPACE"),
+            "R2000 output should define a *PAPER_SPACE block"
+        );
+
+        let handles = pairs
+            .iter()
+            .filter(|pair| pair.code == 5 || pair.code == 105)
+            .map(|pair| pair.as_handle().unwrap().0)
+            .collect::<Vec<_>>();
+        let unique_handles = handles.iter().copied().collect::<HashSet<_>>();
+        assert_eq!(
+            handles.len(),
+            unique_handles.len(),
+            "written DXF should not reuse emitted handles"
+        );
+    }
+
+    #[test]
+    fn r2000_write_emits_named_object_dictionary_defaults() {
+        let mut drawing = Drawing::new();
+        drawing.header.version = AcadVersion::R2000;
+
+        let pairs = drawing.code_pairs().unwrap();
+        let mut root_dictionary_entries = HashSet::new();
+        let mut saw_root_dictionary = false;
+        let mut saw_group_dictionary = false;
+        let mut saw_mline_style_dictionary = false;
+        let mut saw_standard_mline_style = false;
+
+        let mut index = 0usize;
+        while index < pairs.len() {
+            if pairs[index].code == 0 {
+                match pairs[index].assert_str().ok() {
+                    Some("DICTIONARY") => {
+                        let mut entry_names = Vec::new();
+                        let mut inner = index + 1;
+                        while inner < pairs.len() && pairs[inner].code != 0 {
+                            if pairs[inner].code == 3 {
+                                entry_names.push(pairs[inner].assert_string().unwrap());
+                            }
+                            inner += 1;
+                        }
+
+                        if entry_names.iter().any(|name| name == "ACAD_GROUP") {
+                            saw_root_dictionary = true;
+                            root_dictionary_entries.extend(entry_names);
+                        } else if entry_names.is_empty() {
+                            saw_group_dictionary = true;
+                        } else if entry_names.iter().any(|name| name == "STANDARD") {
+                            saw_mline_style_dictionary = true;
+                        }
+                    }
+                    Some("MLINESTYLE") => {
+                        let mut style_name = None;
+                        let mut inner = index + 1;
+                        while inner < pairs.len() && pairs[inner].code != 0 {
+                            if pairs[inner].code == 2 {
+                                style_name = Some(pairs[inner].assert_string().unwrap());
+                                break;
+                            }
+                            inner += 1;
+                        }
+                        if style_name.as_deref() == Some("STANDARD") {
+                            saw_standard_mline_style = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            index += 1;
+        }
+
+        assert!(saw_root_dictionary, "R2000 output should include a named object dictionary");
+        assert!(
+            root_dictionary_entries.contains("ACAD_GROUP"),
+            "named object dictionary should reference ACAD_GROUP"
+        );
+        assert!(
+            root_dictionary_entries.contains("ACAD_MLINESTYLE"),
+            "named object dictionary should reference ACAD_MLINESTYLE"
+        );
+        assert!(saw_group_dictionary, "R2000 output should include the ACAD_GROUP dictionary");
+        assert!(
+            saw_mline_style_dictionary,
+            "R2000 output should include the ACAD_MLINESTYLE dictionary"
+        );
+        assert!(
+            saw_standard_mline_style,
+            "R2000 output should include a STANDARD MLINESTYLE object"
         );
     }
 

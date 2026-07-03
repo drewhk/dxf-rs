@@ -89,6 +89,30 @@ mod tests {
         drawing_from_pairs(pairs)
     }
 
+    fn find_table_header_handle<'a>(pairs: &'a [CodePair<'static>], table_name: &str) -> Option<&'a str> {
+        for window in pairs.windows(4) {
+            if window[0] == CodePair::new_str(0, "TABLE")
+                && window[1] == CodePair::new_str(2, table_name)
+                && window[2].code == 5
+                && window[3] == CodePair::new_str(100, "AcDbSymbolTable")
+            {
+                return window[2].assert_str().ok();
+            }
+        }
+
+        None
+    }
+
+    fn handseed_value(pairs: &[CodePair<'static>]) -> Option<Handle> {
+        for window in pairs.windows(2) {
+            if window[0] == CodePair::new_str(9, "$HANDSEED") && window[1].code == 5 {
+                return window[1].as_handle().ok();
+            }
+        }
+
+        None
+    }
+
     #[test]
     fn read_unsupported_table() {
         let drawing = drawing_from_pairs(vec![
@@ -204,6 +228,48 @@ mod tests {
                 CodePair::new_str(6, "CONTINUOUS"),
             ],
         );
+    }
+
+    #[test]
+    fn write_table_headers_with_non_zero_handles() {
+        let mut drawing = Drawing::new();
+        drawing.header.version = AcadVersion::R2000;
+
+        let pairs = drawing.code_pairs().unwrap();
+        let app_id_handle = find_table_header_handle(&pairs, "APPID").expect("APPID table header handle should be written");
+        let layer_handle = find_table_header_handle(&pairs, "LAYER").expect("LAYER table header handle should be written");
+
+        assert_ne!("0", app_id_handle);
+        assert_ne!("0", layer_handle);
+    }
+
+    #[test]
+    fn do_not_write_empty_pointer_handles_for_default_layer() {
+        let mut drawing = Drawing::new();
+        drawing.header.version = AcadVersion::R2000;
+
+        assert_not_contains_pairs(&drawing, vec![CodePair::new_string(390, "0")]);
+    }
+
+    #[test]
+    fn handseed_is_beyond_emitted_handles() {
+        let mut drawing = Drawing::new();
+        drawing.header.version = AcadVersion::R2000;
+        drawing.add_layer(Layer {
+            name: String::from("extra-layer"),
+            ..Default::default()
+        });
+
+        let pairs = drawing.code_pairs().unwrap();
+        let handseed = handseed_value(&pairs).expect("$HANDSEED should be written");
+        let max_handle = pairs
+            .iter()
+            .filter(|pair| pair.code == 5)
+            .filter_map(|pair| pair.as_handle().ok())
+            .max_by_key(|handle| handle.0)
+            .expect("there should be at least one emitted handle");
+
+        assert!(handseed.0 > max_handle.0);
     }
 
     #[test]

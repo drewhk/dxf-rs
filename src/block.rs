@@ -17,6 +17,8 @@ pub struct Block {
     /// The block's handle.
     pub handle: Handle,
     #[doc(hidden)]
+    pub __end_block_handle: Handle,
+    #[doc(hidden)]
     pub __owner_handle: Handle,
     /// The name of the layer containing the block.
     pub layer: LayerId,
@@ -102,6 +104,7 @@ impl Default for Block {
     fn default() -> Self {
         Block {
             handle: Handle::empty(),
+            __end_block_handle: Handle::empty(),
             __owner_handle: Handle::empty(),
             layer: LayerId::zero(),
             name: String::new(),
@@ -256,8 +259,8 @@ impl Block {
         }
 
         pairs.push(CodePair::new_str(0, "ENDBLK"));
-        if write_handles && !self.handle.is_empty() {
-            pairs.push(CodePair::new_string(5, &self.handle.as_string()));
+        if write_handles && !self.__end_block_handle.is_empty() {
+            pairs.push(CodePair::new_string(5, &self.__end_block_handle.as_string()));
         }
 
         if version >= AcadVersion::R14 {
