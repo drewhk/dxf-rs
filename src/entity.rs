@@ -1594,7 +1594,13 @@ impl Entity {
                     a.add_code_pairs(pairs, version, write_handles, drawing);
                 }
                 if !ins.__attributes_and_handles.is_empty() {
-                    Entity::add_code_pairs_seqend(pairs, &ins.__seqend_handle, write_handles);
+                    self.add_code_pairs_seqend(
+                        pairs,
+                        &ins.__seqend_handle,
+                        version,
+                        write_handles,
+                        drawing,
+                    );
                 }
             }
             EntityType::Polyline(ref poly) => {
@@ -1617,7 +1623,13 @@ impl Entity {
                     };
                     v.add_code_pairs(pairs, version, write_handles, drawing);
                 }
-                Entity::add_code_pairs_seqend(pairs, &poly.__seqend_handle, write_handles);
+                self.add_code_pairs_seqend(
+                    pairs,
+                    &poly.__seqend_handle,
+                    version,
+                    write_handles,
+                    drawing,
+                );
             }
             _ => (),
         }
@@ -1643,11 +1655,24 @@ impl Entity {
         };
         m_text.add_code_pairs(pairs, version, write_handles, drawing);
     }
-    fn add_code_pairs_seqend(pairs: &mut Vec<CodePair>, handle: &Handle, write_handles: bool) {
-        pairs.push(CodePair::new_str(0, "SEQEND"));
-        if write_handles {
-            pairs.push(CodePair::new_string(5, &handle.as_string()));
-        }
+    fn add_code_pairs_seqend(
+        &self,
+        pairs: &mut Vec<CodePair>,
+        handle: &Handle,
+        version: AcadVersion,
+        write_handles: bool,
+        drawing: &Drawing,
+    ) {
+        let mut common = self.common.clone();
+        common.handle = *handle;
+        common.__owner_handle = self.common.handle;
+        common.extension_data_groups.clear();
+        common.x_data.clear();
+        let seqend = Entity {
+            common,
+            specific: EntityType::Seqend(Seqend::default()),
+        };
+        seqend.add_code_pairs(pairs, version, write_handles, drawing);
     }
 }
 
@@ -2928,6 +2953,36 @@ mod tests {
         );
         assert_contains_pairs(&drawing, vec![CodePair::new_str(0, "ATTRIB")]);
         assert_contains_pairs(&drawing, vec![CodePair::new_str(0, "SEQEND")]);
+    }
+
+    #[test]
+    fn write_embedded_seqend_inherits_entity_common_values() {
+        let drawing = Drawing::new();
+        let insert = Insert {
+            __seqend_handle: Handle(0xA3),
+            __attributes_and_handles: vec![(Attribute::default(), Handle(0xA2))],
+            ..Default::default()
+        };
+        let entity = Entity {
+            common: EntityCommon {
+                handle: Handle(0xA1),
+                layer: LayerId::named("some-layer"),
+                ..Default::default()
+            },
+            specific: EntityType::Insert(insert),
+        };
+
+        let mut pairs = Vec::new();
+        entity.add_code_pairs(&mut pairs, AcadVersion::R2000, true, &drawing);
+
+        let expected = [
+            CodePair::new_str(0, "SEQEND"),
+            CodePair::new_str(5, "A3"),
+            CodePair::new_str(330, "A1"),
+            CodePair::new_str(100, "AcDbEntity"),
+            CodePair::new_str(8, "some-layer"),
+        ];
+        assert!(pairs.windows(expected.len()).any(|window| window == expected));
     }
 
     #[test]
