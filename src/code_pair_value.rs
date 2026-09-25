@@ -415,22 +415,14 @@ pub(crate) fn un_escape_ascii_to_unicode(val: &'_ str) -> Cow<'_, str> {
     Cow::Owned(result)
 }
 
-/// Formats an `f64` value with up to 12 digits of precision, ensuring at least one trailing digit after the decimal.
+/// Shortest round-trip-safe decimal representation of an `f64`.
+///
+/// Rust's float Debug formatter retains `.0` for ordinary whole numbers and
+/// uses scientific notation for extreme magnitudes. Do not impose a decimal
+/// precision here: it also rounds knots, weights and other non-coordinate data.
+/// Any intentional rounding belongs to the caller, before serialization.
 fn format_f64(val: f64) -> String {
-    // format with 12 digits of precision
-    let mut val = format!("{val:.12}");
-
-    // trim trailing zeros
-    while val.ends_with('0') {
-        val.pop();
-    }
-
-    // ensure it doesn't end with a decimal
-    if val.ends_with('.') {
-        val.push('0');
-    }
-
-    val
+    format!("{val:?}")
 }
 
 #[cfg(test)]
@@ -514,6 +506,68 @@ mod tests {
         );
     }
 
+    fn assert_double_roundtrips(value: f64) {
+        let text = format!("{}", CodePairValue::Double(value));
+        let parsed: f64 = text.parse().expect("float output must be parseable");
+        assert_eq!(
+            parsed.to_bits(),
+            value.to_bits(),
+            "float bits={:#018x} text={text}",
+            value.to_bits()
+        );
+    }
+
+    #[test]
+    fn double_output_preserves_precision_and_full_finite_range() {
+        for value in [
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            std::f64::consts::TAU,
+            std::f64::consts::FRAC_1_SQRT_2,
+            1e-13,
+            1e-300,
+            1e300,
+            f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            f64::from_bits(f64::MIN_POSITIVE.to_bits() - 1),
+            f64::MAX,
+            f64::MIN,
+            f64::from_bits(1.0_f64.to_bits() + 1),
+            f64::from_bits(1.0_f64.to_bits() - 1),
+            6_000_000.123_456_789,
+        ] {
+            assert_double_roundtrips(value);
+            assert_double_roundtrips(-value);
+        }
+    }
+
+    #[test]
+    fn double_output_roundtrips_fresh_random_finite_bit_patterns() {
+        // Fresh by default; retain the printed seed to replay a failed run.
+        // SplitMix64 samples raw bits, covering exponents as well as mantissas.
+        let seed = std::env::var("DXF_FLOAT_TEST_SEED").map_or_else(
+            |_| uuid::Uuid::new_v4().as_u128() as u64,
+            |text| {
+                text.parse::<u64>()
+                    .expect("DXF_FLOAT_TEST_SEED must be a u64")
+            },
+        );
+        eprintln!("DXF_FLOAT_TEST_SEED={seed}");
+        let mut state = seed;
+        for _ in 0..100_000 {
+            state = state.wrapping_add(0x9e3779b97f4a7c15);
+            let mut bits = state;
+            bits = (bits ^ (bits >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+            bits = (bits ^ (bits >> 27)).wrapping_mul(0x94d049bb133111eb);
+            let value = f64::from_bits(bits ^ (bits >> 31));
+            if value.is_finite() {
+                assert_double_roundtrips(value);
+            }
+        }
+    }
+
     #[test]
     fn test_display_str() {
         assert_eq!("", format!("{}", CodePairValue::Str("".into())));
@@ -526,10 +580,16 @@ mod tests {
     #[test]
     fn test_display_binary() {
         assert_eq!("", format!("{}", CodePairValue::Binary(vec![].into())));
-        assert_eq!("01", format!("{}", CodePairValue::Binary(vec![0x01].into())));
+        assert_eq!(
+            "01",
+            format!("{}", CodePairValue::Binary(vec![0x01].into()))
+        );
         assert_eq!(
             "01020304",
-            format!("{}", CodePairValue::Binary(vec![0x01, 0x02, 0x03, 0x04].into()))
+            format!(
+                "{}",
+                CodePairValue::Binary(vec![0x01, 0x02, 0x03, 0x04].into())
+            )
         );
     }
 }
